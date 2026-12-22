@@ -1,62 +1,157 @@
-# Auto Texture Reloader
+<h1 align="center">Auto Texture Reloader</h1>
 
-A Windows Geode mod for Geometry Dash 2.2081 that applies saved texture edits to the running game. Existing sprites, sprite batches, menus, and levels keep using the same texture object and OpenGL texture name.
+<p align="center">
+  <b>Save a texture. See it in the game.</b><br>
+  A Geode mod for Geometry Dash that applies edited PNGs and sprite sheets while the game keeps running.
+</p>
+
+<p align="center">
+  <a href="https://github.com/EspenJD/AutoTextureReloader/releases/latest"><img src="https://img.shields.io/github/v/release/EspenJD/AutoTextureReloader?style=flat-square&color=56D364" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Geometry%20Dash-2.2091-FFC439?style=flat-square" alt="Geometry Dash 2.2091">
+  <img src="https://img.shields.io/badge/Geode-6.1.0%2B-FFC439?style=flat-square" alt="Geode 6.1.0 or newer">
+  <img src="https://img.shields.io/badge/Windows-x64-30363D?style=flat-square" alt="Windows x64">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/EspenJD/AutoTextureReloader?style=flat-square&color=30363D" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/demo.gif" width="880" alt="A ship is drawn on in Paint.NET and saved, and the ship in the running game's icon kit changes at once. Then an offset is edited in the sheet's PLIST, and part of the ship moves.">
+</p>
+
+<p align="center"><sub>In real time, recorded with version 1.2.1. Version 1.3.0 is several times faster.</sub></p>
+
+## Why
+
+Making a texture pack usually means: edit, save, reload the textures or restart the game, walk back to the menu you were in, look, repeat.
+
+With this mod you put your editor next to the game and press save. Menus, levels, and animations carry on where they were.
+
+## Features
+
+|  |  |
+|---|---|
+| 🎨 **Images** | Repaint, replace, or resize a PNG. JPEG images work too. |
+| 🧩 **Sprite sheets** | Move, rotate, trim, add, remove, or rename frames in the PLIST. Formats 0–3 and aliases are supported. |
+| ⚡ **Fast** | On screen about 50 to 80 ms after saving, most of which is waiting for the editor to finish. |
+| 🪶 **No stutter** | Files are read, decoded, and compared in the background. Only what changed is updated. |
+| 🔗 **Pairs stay together** | Save a repacked PNG and its PLIST in either order. They are applied as one. |
+| 🛟 **Safe** | Unfinished or broken files change nothing. The last valid version stays on screen. |
+
+## Install
+
+1. Install [Geode](https://geode-sdk.org) 6.1.0 or newer.
+2. Download `snix.auto_texture_reloader.geode` from the [latest release](https://github.com/EspenJD/AutoTextureReloader/releases/latest).
+3. Put it in the `geode/mods` folder of your game, and start Geometry Dash.
 
 ## Use
 
-1. Copy `dist/snix.auto_texture_reloader.geode` into your game's `geode/mods` folder, then launch Geometry Dash. Installing a new mod requires this initial launch.
-2. Open the menu, garage, editor, or level you want to preview.
-3. Edit or replace its PNG or sprite-sheet PLIST in `Geometry Dash/Resources`, including subfolders such as `Resources/icons`.
-4. Save. After the file has settled for about 400 ms, the loaded texture and its existing sprites update automatically. There is no reload button or scene reset. When repacking a sheet, save both its PNG and PLIST.
+1. Open the menu, garage, editor, or level you want to look at.
+2. Edit a PNG or PLIST in `Geometry Dash/Resources` or one of its subfolders, such as `Resources/icons`.
+3. Save.
 
-The setting **Live texture reload** is on by default. Turn it off in this mod's settings to pause watching. Turning it back on checks loaded resources for edits made while watching was off.
+> [!TIP]
+> Edit the files for your texture quality: `name-uhd.png` for High, `name-hd.png` for Medium, `name.png` for Low. And keep a copy of the originals.
 
-**Defer changes while playing** is off by default. Enable it to queue saved edits during a level attempt and apply them when you pause or leave the level. This avoids texture-upload interruptions while playing, particularly when replacing large sheets.
+| Setting | Default | |
+|---|---|---|
+| **Live texture reload** | On | While it is off, edits are remembered and applied when you turn it on again. |
+| **Defer changes while playing** | Off | Holds edits back during an attempt and applies them when you pause or leave the level. |
 
-## Supported edits
+## Performance
 
-- PNG pixel changes, transparency changes, complete image replacement, and image resizing. JPEG images are also handled.
-- Sprite-sheet PLIST formats 0–3: frame rectangles, rotation, trim offsets, original sizes, frame additions/removals, aliases, and atlas image references.
-- PNG and PLIST changes are prepared and checked together before applying new atlas geometry. Existing canonical frame objects are updated in place so retained animations can use the new geometry.
-- Images and sprite sheets already loaded in the texture cache, including sprites already visible on screen.
-- The actual image used by your current texture quality: edit `name-uhd.png` for High, `name-hd.png` for Medium, or `name.png` for Low, where those variants exist.
-- The entire Resources tree receives recursive change notifications, including new files, subfolders, editor temp-file/rename saves, and deletion followed by replacement. Busy or invalid files are retried a limited number of times while the last valid resource stays visible.
-- Filtering, wrapping, mipmaps, texture references, and the original premultiplied-alpha convention are preserved.
+Medians on one computer with a GeForce RTX 4080 SUPER, with 4000 sprites from the game's own sheets on screen:
 
-Full-image sprites follow resized images. Sprites with explicitly assigned subrectangles keep those rectangles and receive updated UV coordinates. Removed atlas frames are blanked; renamed frames need corresponding game references or aliases if the game should continue requesting their old names. Files that are not in use are read normally when the game needs them. Deleting a file keeps the last valid loaded resource; it does not erase a texture from the running game.
+| Edit | Time until visible | Time taken from the game |
+|---|---:|---:|
+| 4096×4096 image, small repaint | 75 ms | 0.08 ms |
+| 4096×4096 image, complete repaint | 79 ms | 0.06 ms |
+| Sheet with 3444 frames, one offset | 46 ms | 0.03 ms |
+| Sheet with 3444 frames, all offsets | 46 ms | 1.28 ms |
+| Resized image without a new PLIST | 129 ms | 0.47 ms |
+| No edits | – | 0.0001 ms per frame |
 
-PLIST is a general data format. The live instance refresh covers **sprite-sheet atlas PLISTs**. Other PLIST dictionaries have their content cache invalidated for future loads, but running particle systems, animation-description managers, and arbitrary mod-specific consumers are not recreated. `.fnt` metrics, audio, shaders, and compressed PVR textures are outside this mod's scope.
+[docs/VALIDATION.md](docs/VALIDATION.md) has the comparison with version 1.2.1, the tests, and what was not tested.
 
-Only resolved textures inside the game's `Resources` directory are watched. If a texture pack overrides a file from a different folder, replacing the unused base resource will not override that pack. Combining this mod with other texture-replacement mods has not been validated.
+## Good to know
 
-Changing a PLIST's image filename also migrates a sprite batch when all its children can use the replacement texture. A batch that mixes incompatible textures or contains untracked sprites keeps its current sprite state and logs the skipped update, because Cocos requires one texture per batch.
+<details>
+<summary><b>What happens when…</b></summary>
+<br>
 
-Directory notifications, fallback metadata checks, and image decoding run in background workers. The game thread updates its inventory when caches change and performs bounded sprite cleanup instead of rescanning all resources every half-second. Unchanged-size PNG edits skip sprite geometry updates when the atlas metadata is already current. PLIST-only edits use the existing image and update only sprites associated with changed frames or aliases. Duplicate notifications for an already-applied file version are ignored.
+- **an image changes size:** it waits up to 120 ms for its PLIST, so the new image is not shown with the old layout. If it is too small for the frames in the PLIST, it is held back until the PLIST is saved too. Sprites which show a whole image follow its size; sprites with a rectangle of their own keep it.
+- **a frame is removed from a sheet:** sprites which show it become blank.
+- **a file is deleted:** nothing. The texture stays in the running game.
+- **a sheet is not loaded:** the game reads the new version when it next needs it.
+- **the editor saves in an unusual way:** overwriting, writing slowly, replacing through a temporary file, and deleting followed by creating all work.
 
-Startup inventory reuses the atlas dictionaries already parsed by the native loader. Fallback XML reads and file-version checks run on a worker, and cached frame registration is spread across updates with a 1 ms / 256-operation budget. Edits made during startup wait for ownership registration and then apply normally; native graphics reloads cancel stale work.
+</details>
 
-Parsing and validating an actual atlas edit, frame-cache commits, and GPU uploads remain on the game's render thread, at most one queued resource transaction per frame. A large atlas edit or image upload can still cause a brief hitch; use **Defer changes while playing** for uninterrupted attempts. Prepared images are limited to 256 MiB of decoded RGBA data, and superseded results are discarded after file replacement or a native graphics reload.
+<details>
+<summary><b>Limits</b></summary>
+<br>
+
+- Only files in the game's `Resources` folder are watched. If a texture pack overrides a file from another folder, editing the unused original changes nothing.
+- Of the PLIST files, only sprite sheets are applied live. Others, such as particles and animation descriptions, are read again when the game next loads them. `.fnt` files, audio, shaders, and PVR textures are not handled.
+- When a PLIST switches to another image file, a sprite batch can only follow if all of its sprites do, because Cocos allows one texture per batch. Otherwise it keeps the old image and a warning is logged.
+- Images may have up to 256 MiB of decoded pixels, which is 8192×8192.
+- Changing the size of a large image makes the GPU driver allocate it again, and a sheet with thousands of visible sprites takes a few milliseconds to update. **Defer changes while playing** avoids both during an attempt.
+- This mod has not been tested together with other mods that replace textures.
+
+</details>
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Your editor] -- saves --> B[DirectoryWatcher]
+    subgraph Background threads
+        B --> C[ReloadWorker<br>read, decode, compare]
+    end
+    subgraph Game thread
+        C -- differences --> D[LiveReload<br>pair image and PLIST]
+        D --> E[TextureUpload<br>changed tiles]
+        D --> F[FrameTable, SpriteTracker<br>changed sprites]
+    end
+```
+
+| Part | Task |
+|---|---|
+| [`DirectoryWatcher`](src/DirectoryWatcher.hpp) | Receives change notifications from Windows for the whole Resources folder. |
+| [`ReloadWorker`](src/ReloadWorker.hpp) | Reads and decodes images, parses sheets, and works out which 64×64 pixel tiles and which frames differ from the version on screen. [`PngDecoder`](src/PngDecoder.hpp) handles the PNG format of the game's sheets with libdeflate and SSE2; other images go through Windows. |
+| [`LiveReload`](src/LiveReload.hpp) | Runs once per frame, pairs images with their sheets, and applies finished differences. |
+| [`TextureUpload`](src/TextureUpload.hpp) | Hands changed tiles to the GPU from memory that the worker has already filled. |
+| [`FrameTable`](src/FrameTable.hpp), [`SpriteTracker`](src/SpriteTracker.hpp) | Know which frames belong to which sheet and which live sprites show them. Hooks keep them up to date, so nothing is ever searched for or kept alive. |
+
+Sprites, batches, and frames keep using the same texture object and OpenGL texture name, so the game never notices that anything happened.
 
 ## Build
 
-Requires Visual Studio 2022 C++ tools, CMake, Geode CLI, and the Geode 5.7.1 SDK. Set `GEODE_SDK` to the installed SDK directory.
+You need Visual Studio 2022 with the C++ tools, LLVM (clang-cl), CMake, Ninja, the Geode CLI, and the Geode 6.1.0 SDK, with `GEODE_SDK` set to its folder. In an *x64 Native Tools* prompt:
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release --parallel 8
-ctest --test-dir build -C Release --output-on-failure
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release `
+    -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl `
+    -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DFMT_MODULE=OFF
+cmake --build build/release
+ctest --test-dir build/release --output-on-failure
 ```
 
-The package is produced at `build/snix.auto_texture_reloader.geode`. Builds use `DONT_INSTALL` so compiling does not change your active game installation.
+The package is `build/release/snix.auto_texture_reloader.geode`. Building never changes the installed game. Visual Studio's own compiler cannot build the headers of Geode SDK 6.1.0.
 
-## Verification
-
-Standalone tests exercise both filesystem watchers and the background atlas inventory reader, including recursive file creation, save settling, atomic replacement, missing files, retries, subscriptions, supported atlas formats, aliases, worker cancellation, and shutdown.
-
-The opt-in native integration harness runs an isolated copy of Geometry Dash and Geode, edits test PNGs and atlas PLISTs, and reads GPU pixels and native frame metadata back to verify automatic replacement. It measures the first five seconds of menu updates, including edits made during initial atlas registration. It also checks resolution reloads, batch lifetime regressions, metadata/pixel fast paths, and idle update cost in the native Stereo Madness PlayLayer. It uses a renamed executable and checks that save paths are isolated before making test changes. Only this mod and the Geode loader are copied into the test installation.
+<details>
+<summary><b>Tests in the game</b></summary>
+<br>
 
 ```powershell
-./tests/Run-Isolated.ps1
+./tests/Run-Isolated.ps1             # everything, about two minutes
+./tests/Run-Isolated.ps1 -Benchmark  # and measure speed
 ```
 
-The runner requires a fresh `RESULT PASS` report and a normal engine exit. It restores a production build with the runtime harness excluded afterward. Reports live in `build/runtime-results`.
+This builds the mod with its tests, runs the standalone tests, and then runs the others inside a private copy of your installed game with its own save folder. They edit test images and sheets and read back the GPU's pixels and the sprites' texture coordinates. The copy is muted, stays in the background, and contains only Geode, this mod, and [`tests/quiet-host`](tests/quiet-host). Finally the installable package is built without the tests. Reports are written to `build/runtime-results`.
+
+</details>
+
+## License
+
+[MIT](LICENSE). The mod includes [libdeflate](https://github.com/ebiggers/libdeflate) 1.25, Copyright 2016 Eric Biggers and 2024 Google LLC, also under the MIT license.
+
+This is a fan project and is not affiliated with RobTop Games. Geometry Dash and its artwork, some of which is visible in the recording, belong to RobTop Games.
