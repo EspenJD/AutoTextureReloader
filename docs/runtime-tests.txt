@@ -1,0 +1,616 @@
+PASS isolated Geometry Dash save path
+PASS isolated Cocos writable path
+PASS isolated Geode save path
+PASS isolated game directory
+PASS Resources directory belongs to isolated game
+PASS isolated Resources directory exists
+PASS addImage loads primary PNG
+PASS addImage loads non-current quality PNG
+PASS primary texture has GL name
+PASS quality texture has GL name
+PASS primary fixture uses RGBA8888
+PASS capture primary sampler parameters
+PASS addImage loads atlas PNG explicitly
+PASS native atlas frame A is present in direct cache
+PASS native atlas frame B is present in direct cache
+PASS atlas frame A uses explicit atlas texture
+PASS atlas frame B uses explicit atlas texture
+PASS atlas texture exists
+PASS atlas texture has GL name
+PASS atlas GL allocation matches parsed fixture dimensions
+PASS capture atlas sampler parameters
+PASS create existing direct sprite
+PASS create existing sprite batch
+PASS create existing batched sprite
+PASS create existing atlas sprite
+PASS create existing atlas sprite batch
+PASS create existing atlas batched sprite
+PASS load copied real ship_01 texture at current quality
+PASS load copied real ship_01 frame
+PASS create persistent copied real ship_01 sprite
+PASS copied real ship_01 texture dimensions are preserved
+PASS create native GJGarageLayer fixture
+PASS native GJGarageLayer remains attached during atlas edits
+PASS isolated test scene exists
+PASS test scene contains one persistent runner
+PASS real ship_01 baseline retains frame identity
+PASS real ship_01 baseline frame uses copied ship texture
+PASS real ship_01 baseline frame offset is updated
+PASS real ship_01 baseline frame rectangle is unchanged
+PASS real ship_01 baseline persistent sprite remains in the scene
+PASS real ship_01 baseline persistent sprite keeps the copied texture
+PASS real ship_01 baseline persistent sprite offset follows the frame metadata
+PASS real ship_01 baseline unrelated scene and sprites remain intact
+PASS stale batch regression creates frame
+PASS stale batch regression creates display-frame sprite
+PASS stale batch regression creates batch node
+PASS stale batch regression child is detached from destroyed batch
+PASS stale batch regression applyAtlas survives destroyed batch
+PASS stale batch regression clears destroyed batch association
+PASS stale batch regression creates replacement batch node
+PASS stale batch regression reattaches sprite to replacement batch
+PASS stale batch lifetime regression leaves unrelated scene state intact
+PASS missing-atlas batch regression creates live batch node
+PASS missing-atlas batch regression creates display frame
+PASS missing-atlas batch regression creates live child sprite
+PASS missing-atlas batch regression has an atlas before detachment
+PASS missing-atlas batch remains detached after refresh paths
+PASS missing-atlas batch refresh and changeTexture survive null atlas
+PASS batch missing texture atlas regression leaves unrelated scene state intact
+PASS baseline primary pixels visible
+PASS baseline quality pixels visible
+PASS baseline atlas frame A pixels visible
+PASS baseline atlas frame B pixels visible
+PASS baseline atlas texture exists
+PASS baseline atlas texture pointer unchanged
+PASS baseline atlas GL name unchanged
+PASS baseline atlas dimensions are 8x4
+PASS baseline atlas sampler parameters preserved
+PASS baseline atlas batch keeps the atlas texture
+PASS baseline atlas canonical frame A membership and identity updated
+PASS baseline frame atr-runtime-atlas-frame-a exists
+PASS baseline frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS baseline frame atr-runtime-atlas-frame-a uses atlas texture
+PASS baseline frame atr-runtime-atlas-frame-a rectangle updated
+PASS baseline frame atr-runtime-atlas-frame-a rotation updated
+PASS baseline frame atr-runtime-atlas-frame-a offset updated
+PASS baseline frame atr-runtime-atlas-frame-a original size updated
+PASS baseline atlas frame A lookup follows canonical or alias target
+PASS baseline frame atr-runtime-atlas-frame-a exists
+PASS baseline frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS baseline frame atr-runtime-atlas-frame-a uses atlas texture
+PASS baseline frame atr-runtime-atlas-frame-a rectangle updated
+PASS baseline frame atr-runtime-atlas-frame-a rotation updated
+PASS baseline frame atr-runtime-atlas-frame-a offset updated
+PASS baseline frame atr-runtime-atlas-frame-a original size updated
+PASS baseline atlas frame B membership updated
+PASS baseline atlas frame C membership updated
+PASS baseline atlas direct sprite rectangle updated
+PASS baseline atlas direct sprite rotation updated
+PASS baseline atlas batched sprite rectangle updated
+PASS baseline atlas batched sprite rotation updated
+PASS baseline scene and sprite state preserved
+PASS baseline direct sprite still uses texture
+PASS baseline sprite batch still uses texture
+PASS baseline batched sprite still uses texture
+PASS WeakRef regression old texture exists
+PASS WeakRef regression new texture exists
+PASS WeakRef regression creates old and new frames
+PASS WeakRef regression creates probe sprite
+PASS WeakRef retarget regression old texture association after switch 0
+PASS WeakRef retarget regression new texture association after switch 0
+PASS WeakRef retarget regression texture weak references remain valid after switch 0
+PASS WeakRef retarget regression old texture association after switch 1
+PASS WeakRef retarget regression new texture association after switch 1
+PASS WeakRef retarget regression texture weak references remain valid after switch 1
+PASS WeakRef retarget regression old texture association after switch 2
+PASS WeakRef retarget regression new texture association after switch 2
+PASS WeakRef retarget regression texture weak references remain valid after switch 2
+PASS WeakRef retarget regression old texture association after switch 3
+PASS WeakRef retarget regression new texture association after switch 3
+PASS WeakRef retarget regression texture weak references remain valid after switch 3
+PASS WeakRef retarget regression old texture association after switch 4
+PASS WeakRef retarget regression new texture association after switch 4
+PASS WeakRef retarget regression texture weak references remain valid after switch 4
+PASS WeakRef retarget regression old texture association after switch 5
+PASS WeakRef retarget regression new texture association after switch 5
+PASS WeakRef retarget regression texture weak references remain valid after switch 5
+PASS WeakRef retarget regression old texture association after switch 6
+PASS WeakRef retarget regression new texture association after switch 6
+PASS WeakRef retarget regression texture weak references remain valid after switch 6
+PASS WeakRef retarget regression old texture association after switch 7
+PASS WeakRef retarget regression new texture association after switch 7
+PASS WeakRef retarget regression texture weak references remain valid after switch 7
+PASS WeakRef retarget regression old texture association after restoring old texture
+PASS WeakRef retarget regression new texture association after restoring old texture
+PASS WeakRef retarget regression texture weak references remain valid after restoring old texture
+PASS WeakRef regression old texture retain count is stable
+PASS WeakRef regression new texture retain count is stable
+PASS WeakRef regression probe expires after strong release
+PASS WeakRef regression expired probe remains pruned
+PASS WeakRef retarget regression old texture association after probe cleanup
+PASS WeakRef retarget regression new texture association after probe cleanup
+PASS WeakRef retarget regression texture weak references remain valid after probe cleanup
+PASS WeakRef regression old texture cleanup does not leak retains
+PASS WeakRef regression new texture cleanup does not leak retains
+PASS idle diagnostics capture live reload ticks
+PASS settled idle interval does not rediscover resources
+NOTE idle diagnostics after settled measurement: ticks=270, discoveries=0, tick-total-ms=0.801, tick-max-ms=0.009
+PASS ship frame evicted from cache while retained by the sprite
+NOTE real ship_01 spriteOffset +10 replacement written; waiting for automatic watcher
+PASS real ship_01 offset +10 retains frame identity
+PASS real ship_01 offset +10 frame uses copied ship texture
+PASS real ship_01 offset +10 frame offset is updated
+PASS real ship_01 offset +10 frame rectangle is unchanged
+PASS real ship_01 offset +10 persistent sprite remains in the scene
+PASS real ship_01 offset +10 persistent sprite keeps the copied texture
+PASS real ship_01 offset +10 persistent sprite offset follows the frame metadata
+PASS real ship_01 offset +10 unrelated scene and sprites remain intact
+PASS ship PLIST-only edit does not request PNG decoding
+PASS ship PLIST-only edit does not upload PNG pixels
+PASS ship PLIST-only edit uses metadata-only refresh
+NOTE real ship_01 spriteOffset zero replacement written; waiting for automatic watcher
+PASS real ship_01 offset zero retains frame identity
+PASS real ship_01 offset zero frame uses copied ship texture
+PASS real ship_01 offset zero frame offset is updated
+PASS real ship_01 offset zero frame rectangle is unchanged
+PASS real ship_01 offset zero persistent sprite remains in the scene
+PASS real ship_01 offset zero persistent sprite keeps the copied texture
+PASS real ship_01 offset zero persistent sprite offset follows the frame metadata
+PASS real ship_01 offset zero unrelated scene and sprites remain intact
+PASS second ship PLIST-only edit does not request PNG decoding
+PASS second ship PLIST-only edit does not upload PNG pixels
+PASS second ship PLIST-only edit uses metadata-only refresh
+NOTE semitransparent replacement written while live reload is disabled
+PASS disabled live reload preserves previous pixels
+PASS disabled live reload does not upload edits
+NOTE live reload re-enabled without another save; waiting for catch-up
+PASS replacement one primary texture exists
+PASS replacement one primary texture pointer unchanged
+PASS replacement one primary texture GL name unchanged
+PASS replacement one primary texture dimensions are 4x4
+PASS replacement one primary texture pixels match expected data
+PASS replacement one primary texture sampler parameters preserved
+PASS replacement one scene and sprite state preserved
+PASS replacement one direct sprite still uses texture
+PASS replacement one sprite batch still uses texture
+PASS replacement one batched sprite still uses texture
+PASS replacement one primary texture direct sprite rect updated
+PASS replacement one primary texture batched sprite rect updated
+PASS replacement one quality texture exists
+PASS replacement one quality texture pointer unchanged
+PASS replacement one quality texture GL name unchanged
+PASS replacement one quality texture pixels unchanged
+PASS same-size PNG edit uses pixel-only update
+PASS same-size non-atlas PNG edit does not commit atlas metadata
+NOTE repeated same-dimension replacement written; waiting for automatic watcher
+PASS replacement two primary texture exists
+PASS replacement two primary texture pointer unchanged
+PASS replacement two primary texture GL name unchanged
+PASS replacement two primary texture dimensions are 4x4
+PASS replacement two primary texture pixels match expected data
+PASS replacement two primary texture sampler parameters preserved
+PASS replacement two scene and sprite state preserved
+PASS replacement two direct sprite still uses texture
+PASS replacement two sprite batch still uses texture
+PASS replacement two batched sprite still uses texture
+PASS replacement two primary texture direct sprite rect updated
+PASS replacement two primary texture batched sprite rect updated
+PASS replacement two quality texture exists
+PASS replacement two quality texture pointer unchanged
+PASS replacement two quality texture GL name unchanged
+PASS replacement two quality texture pixels unchanged
+NOTE invalid resource written; waiting for old texture to survive
+PASS invalid resource keeps old pixels primary texture exists
+PASS invalid resource keeps old pixels primary texture pointer unchanged
+PASS invalid resource keeps old pixels primary texture GL name unchanged
+PASS invalid resource keeps old pixels primary texture dimensions are 4x4
+PASS invalid resource keeps old pixels primary texture pixels match expected data
+PASS invalid resource keeps old pixels primary texture sampler parameters preserved
+PASS invalid resource keeps old pixels scene and sprite state preserved
+PASS invalid resource keeps old pixels direct sprite still uses texture
+PASS invalid resource keeps old pixels sprite batch still uses texture
+PASS invalid resource keeps old pixels batched sprite still uses texture
+PASS invalid resource keeps old pixels primary texture direct sprite rect updated
+PASS invalid resource keeps old pixels primary texture batched sprite rect updated
+PASS invalid resource keeps old pixels quality texture exists
+PASS invalid resource keeps old pixels quality texture pointer unchanged
+PASS invalid resource keeps old pixels quality texture GL name unchanged
+PASS invalid resource keeps old pixels quality texture pixels unchanged
+NOTE valid resource repaired; waiting for automatic watcher
+PASS repaired resource primary texture exists
+PASS repaired resource primary texture pointer unchanged
+PASS repaired resource primary texture GL name unchanged
+PASS repaired resource primary texture dimensions are 4x4
+PASS repaired resource primary texture pixels match expected data
+PASS repaired resource primary texture sampler parameters preserved
+PASS repaired resource scene and sprite state preserved
+PASS repaired resource direct sprite still uses texture
+PASS repaired resource sprite batch still uses texture
+PASS repaired resource batched sprite still uses texture
+PASS repaired resource primary texture direct sprite rect updated
+PASS repaired resource primary texture batched sprite rect updated
+PASS repaired resource quality texture exists
+PASS repaired resource quality texture pointer unchanged
+PASS repaired resource quality texture GL name unchanged
+PASS repaired resource quality texture pixels unchanged
+NOTE resized resource written; waiting for in-place storage and sprite rectangles to update
+PASS resized resource primary texture exists
+PASS resized resource primary texture pointer unchanged
+PASS resized resource primary texture GL name unchanged
+PASS resized resource primary texture dimensions are 8x4
+PASS resized resource primary texture pixels match expected data
+PASS resized resource primary texture sampler parameters preserved
+PASS resized resource scene and sprite state preserved
+PASS resized resource direct sprite still uses texture
+PASS resized resource sprite batch still uses texture
+PASS resized resource batched sprite still uses texture
+PASS resized resource primary texture direct sprite rect updated
+PASS resized resource primary texture batched sprite rect updated
+PASS resized resource quality texture exists
+PASS resized resource quality texture pointer unchanged
+PASS resized resource quality texture GL name unchanged
+PASS resized resource quality texture pixels unchanged
+NOTE atomic rename replacement written; waiting for automatic watcher
+PASS atomic rename replacement primary texture exists
+PASS atomic rename replacement primary texture pointer unchanged
+PASS atomic rename replacement primary texture GL name unchanged
+PASS atomic rename replacement primary texture dimensions are 8x4
+PASS atomic rename replacement primary texture pixels match expected data
+PASS atomic rename replacement primary texture sampler parameters preserved
+PASS atomic rename replacement scene and sprite state preserved
+PASS atomic rename replacement direct sprite still uses texture
+PASS atomic rename replacement sprite batch still uses texture
+PASS atomic rename replacement batched sprite still uses texture
+PASS atomic rename replacement primary texture direct sprite rect updated
+PASS atomic rename replacement primary texture batched sprite rect updated
+PASS atomic rename replacement quality texture exists
+PASS atomic rename replacement quality texture pointer unchanged
+PASS atomic rename replacement quality texture GL name unchanged
+PASS atomic rename replacement quality texture pixels unchanged
+NOTE same-dimension atlas pixel replacement written; waiting for existing frames
+PASS atlas pixel replacement primary primary texture exists
+PASS atlas pixel replacement primary primary texture pointer unchanged
+PASS atlas pixel replacement primary primary texture GL name unchanged
+PASS atlas pixel replacement primary primary texture dimensions are 8x4
+PASS atlas pixel replacement primary primary texture pixels match expected data
+PASS atlas pixel replacement primary primary texture sampler parameters preserved
+PASS atlas pixel replacement primary scene and sprite state preserved
+PASS atlas pixel replacement primary direct sprite still uses texture
+PASS atlas pixel replacement primary sprite batch still uses texture
+PASS atlas pixel replacement primary batched sprite still uses texture
+PASS atlas pixel replacement primary primary texture direct sprite rect updated
+PASS atlas pixel replacement primary primary texture batched sprite rect updated
+PASS atlas pixel replacement primary quality texture exists
+PASS atlas pixel replacement primary quality texture pointer unchanged
+PASS atlas pixel replacement primary quality texture GL name unchanged
+PASS atlas pixel replacement primary quality texture pixels unchanged
+PASS same-dimension atlas pixels atlas texture exists
+PASS same-dimension atlas pixels atlas texture pointer unchanged
+PASS same-dimension atlas pixels atlas GL name unchanged
+PASS same-dimension atlas pixels atlas dimensions are 8x4
+PASS same-dimension atlas pixels atlas sampler parameters preserved
+PASS same-dimension atlas pixels atlas batch keeps the atlas texture
+PASS same-dimension atlas pixels atlas canonical frame A membership and identity updated
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a exists
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a uses atlas texture
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a rectangle updated
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a rotation updated
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a offset updated
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a original size updated
+PASS same-dimension atlas pixels atlas frame A lookup follows canonical or alias target
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a exists
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a uses atlas texture
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a rectangle updated
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a rotation updated
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a offset updated
+PASS same-dimension atlas pixels frame atr-runtime-atlas-frame-a original size updated
+PASS same-dimension atlas pixels atlas frame B membership updated
+PASS same-dimension atlas pixels atlas frame C membership updated
+PASS same-dimension atlas pixels atlas alias A target updated
+PASS same-dimension atlas pixels atlas alias B membership updated
+PASS same-dimension atlas pixels atlas alias C membership updated
+PASS same-dimension atlas pixels atlas direct sprite rectangle updated
+PASS same-dimension atlas pixels atlas direct sprite rotation updated
+PASS same-dimension atlas pixels atlas batched sprite rectangle updated
+PASS same-dimension atlas pixels atlas batched sprite rotation updated
+PASS same-dimension atlas frame A pixels updated
+PASS same-dimension atlas frame B pixels updated
+PASS post-reload alias A resolves canonical frame A
+PASS create existing alias sprite after atlas reload
+PASS alias sprite uses the initial atlas texture
+PASS same-dimension atlas pixels alias sprite resolves the current alias target
+PASS same-dimension atlas pixels alias sprite exists
+PASS same-dimension atlas pixels alias sprite uses the current atlas texture
+PASS same-dimension atlas pixels alias sprite rectangle follows the alias target
+PASS same-dimension atlas pixels alias sprite rotation follows the alias target
+NOTE atlas plist geometry replacement written; waiting for retained frame metadata
+PASS atlas plist geometry primary primary texture exists
+PASS atlas plist geometry primary primary texture pointer unchanged
+PASS atlas plist geometry primary primary texture GL name unchanged
+PASS atlas plist geometry primary primary texture dimensions are 8x4
+PASS atlas plist geometry primary primary texture pixels match expected data
+PASS atlas plist geometry primary primary texture sampler parameters preserved
+PASS atlas plist geometry primary scene and sprite state preserved
+PASS atlas plist geometry primary direct sprite still uses texture
+PASS atlas plist geometry primary sprite batch still uses texture
+PASS atlas plist geometry primary batched sprite still uses texture
+PASS atlas plist geometry primary primary texture direct sprite rect updated
+PASS atlas plist geometry primary primary texture batched sprite rect updated
+PASS atlas plist geometry primary quality texture exists
+PASS atlas plist geometry primary quality texture pointer unchanged
+PASS atlas plist geometry primary quality texture GL name unchanged
+PASS atlas plist geometry primary quality texture pixels unchanged
+PASS atlas plist geometry atlas texture exists
+PASS atlas plist geometry atlas texture pointer unchanged
+PASS atlas plist geometry atlas GL name unchanged
+PASS atlas plist geometry atlas dimensions are 8x4
+PASS atlas plist geometry atlas sampler parameters preserved
+PASS atlas plist geometry atlas batch keeps the atlas texture
+PASS atlas plist geometry atlas canonical frame A membership and identity updated
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a exists
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a uses atlas texture
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a rectangle updated
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a rotation updated
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a offset updated
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a original size updated
+PASS atlas plist geometry atlas frame A lookup follows canonical or alias target
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a exists
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a uses atlas texture
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a rectangle updated
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a rotation updated
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a offset updated
+PASS atlas plist geometry frame atr-runtime-atlas-frame-a original size updated
+PASS atlas plist geometry atlas frame B membership updated
+PASS atlas plist geometry atlas frame C membership updated
+PASS atlas plist geometry atlas alias A target updated
+PASS atlas plist geometry atlas alias B membership updated
+PASS atlas plist geometry atlas alias C membership updated
+PASS atlas plist geometry atlas direct sprite rectangle updated
+PASS atlas plist geometry atlas direct sprite rotation updated
+PASS atlas plist geometry atlas batched sprite rectangle updated
+PASS atlas plist geometry atlas batched sprite rotation updated
+PASS atlas plist geometry alias sprite resolves the current alias target
+PASS atlas plist geometry alias sprite exists
+PASS atlas plist geometry alias sprite uses the current atlas texture
+PASS atlas plist geometry alias sprite rectangle follows the alias target
+PASS atlas plist geometry alias sprite rotation follows the alias target
+PASS removed atlas frame is already evicted before the removal transaction
+NOTE paired atlas PNG and plist resize written; waiting for membership and aliases
+PASS atlas membership primary primary texture exists
+PASS atlas membership primary primary texture pointer unchanged
+PASS atlas membership primary primary texture GL name unchanged
+PASS atlas membership primary primary texture dimensions are 8x4
+PASS atlas membership primary primary texture pixels match expected data
+PASS atlas membership primary primary texture sampler parameters preserved
+PASS atlas membership primary scene and sprite state preserved
+PASS atlas membership primary direct sprite still uses texture
+PASS atlas membership primary sprite batch still uses texture
+PASS atlas membership primary batched sprite still uses texture
+PASS atlas membership primary primary texture direct sprite rect updated
+PASS atlas membership primary primary texture batched sprite rect updated
+PASS atlas membership primary quality texture exists
+PASS atlas membership primary quality texture pointer unchanged
+PASS atlas membership primary quality texture GL name unchanged
+PASS atlas membership primary quality texture pixels unchanged
+PASS paired atlas PNG and plist resize atlas texture exists
+PASS paired atlas PNG and plist resize atlas texture pointer unchanged
+PASS paired atlas PNG and plist resize atlas GL name unchanged
+PASS paired atlas PNG and plist resize atlas dimensions are 12x6
+PASS paired atlas PNG and plist resize atlas sampler parameters preserved
+PASS paired atlas PNG and plist resize atlas batch keeps the atlas texture
+PASS paired atlas PNG and plist resize atlas canonical frame A membership and identity updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a exists
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a uses atlas texture
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a rectangle updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a rotation updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a offset updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a original size updated
+PASS paired atlas PNG and plist resize atlas frame A lookup follows canonical or alias target
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a exists
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a uses atlas texture
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a rectangle updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a rotation updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a offset updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-a original size updated
+PASS paired atlas PNG and plist resize atlas frame B membership updated
+PASS paired atlas PNG and plist resize atlas removed frame B remains safe and blank for retained animations
+PASS paired atlas PNG and plist resize atlas frame C membership updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-c exists
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-c retained identity unchanged
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-c uses atlas texture
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-c rectangle updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-c rotation updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-c offset updated
+PASS paired atlas PNG and plist resize frame atr-runtime-atlas-frame-c original size updated
+PASS paired atlas PNG and plist resize atlas alias A target updated
+PASS paired atlas PNG and plist resize atlas alias B membership updated
+PASS paired atlas PNG and plist resize atlas alias C membership updated
+PASS paired atlas PNG and plist resize atlas direct sprite rectangle updated
+PASS paired atlas PNG and plist resize atlas direct sprite rotation updated
+PASS paired atlas PNG and plist resize atlas batched sprite rectangle updated
+PASS paired atlas PNG and plist resize atlas batched sprite rotation updated
+PASS paired atlas PNG and plist resize alias sprite resolves the current alias target
+PASS paired atlas PNG and plist resize alias sprite exists
+PASS paired atlas PNG and plist resize alias sprite uses the current atlas texture
+PASS paired atlas PNG and plist resize alias sprite rectangle follows the alias target
+PASS paired atlas PNG and plist resize alias sprite rotation follows the alias target
+PASS resized atlas frame A pixels updated
+PASS added atlas frame C pixels updated
+NOTE truncated atlas plist written; waiting for previous frame state to survive
+PASS invalid atlas plist primary primary texture exists
+PASS invalid atlas plist primary primary texture pointer unchanged
+PASS invalid atlas plist primary primary texture GL name unchanged
+PASS invalid atlas plist primary primary texture dimensions are 8x4
+PASS invalid atlas plist primary primary texture pixels match expected data
+PASS invalid atlas plist primary primary texture sampler parameters preserved
+PASS invalid atlas plist primary scene and sprite state preserved
+PASS invalid atlas plist primary direct sprite still uses texture
+PASS invalid atlas plist primary sprite batch still uses texture
+PASS invalid atlas plist primary batched sprite still uses texture
+PASS invalid atlas plist primary primary texture direct sprite rect updated
+PASS invalid atlas plist primary primary texture batched sprite rect updated
+PASS invalid atlas plist primary quality texture exists
+PASS invalid atlas plist primary quality texture pointer unchanged
+PASS invalid atlas plist primary quality texture GL name unchanged
+PASS invalid atlas plist primary quality texture pixels unchanged
+PASS invalid atlas plist preserves state atlas texture exists
+PASS invalid atlas plist preserves state atlas texture pointer unchanged
+PASS invalid atlas plist preserves state atlas GL name unchanged
+PASS invalid atlas plist preserves state atlas dimensions are 12x6
+PASS invalid atlas plist preserves state atlas sampler parameters preserved
+PASS invalid atlas plist preserves state atlas batch keeps the atlas texture
+PASS invalid atlas plist preserves state atlas canonical frame A membership and identity updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a exists
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a uses atlas texture
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a rectangle updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a rotation updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a offset updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a original size updated
+PASS invalid atlas plist preserves state atlas frame A lookup follows canonical or alias target
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a exists
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a uses atlas texture
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a rectangle updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a rotation updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a offset updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-a original size updated
+PASS invalid atlas plist preserves state atlas frame B membership updated
+PASS invalid atlas plist preserves state atlas removed frame B remains safe and blank for retained animations
+PASS invalid atlas plist preserves state atlas frame C membership updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-c exists
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-c retained identity unchanged
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-c uses atlas texture
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-c rectangle updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-c rotation updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-c offset updated
+PASS invalid atlas plist preserves state frame atr-runtime-atlas-frame-c original size updated
+PASS invalid atlas plist preserves state atlas alias A target updated
+PASS invalid atlas plist preserves state atlas alias B membership updated
+PASS invalid atlas plist preserves state atlas alias C membership updated
+PASS invalid atlas plist preserves state atlas direct sprite rectangle updated
+PASS invalid atlas plist preserves state atlas direct sprite rotation updated
+PASS invalid atlas plist preserves state atlas batched sprite rectangle updated
+PASS invalid atlas plist preserves state atlas batched sprite rotation updated
+PASS invalid atlas plist preserves state alias sprite resolves the current alias target
+PASS invalid atlas plist preserves state alias sprite exists
+PASS invalid atlas plist preserves state alias sprite uses the current atlas texture
+PASS invalid atlas plist preserves state alias sprite rectangle follows the alias target
+PASS invalid atlas plist preserves state alias sprite rotation follows the alias target
+PASS invalid atlas plist preserves frame pixels
+NOTE valid atlas plist repair written; waiting for frame metadata recovery
+PASS repaired atlas plist primary primary texture exists
+PASS repaired atlas plist primary primary texture pointer unchanged
+PASS repaired atlas plist primary primary texture GL name unchanged
+PASS repaired atlas plist primary primary texture dimensions are 8x4
+PASS repaired atlas plist primary primary texture pixels match expected data
+PASS repaired atlas plist primary primary texture sampler parameters preserved
+PASS repaired atlas plist primary scene and sprite state preserved
+PASS repaired atlas plist primary direct sprite still uses texture
+PASS repaired atlas plist primary sprite batch still uses texture
+PASS repaired atlas plist primary batched sprite still uses texture
+PASS repaired atlas plist primary primary texture direct sprite rect updated
+PASS repaired atlas plist primary primary texture batched sprite rect updated
+PASS repaired atlas plist primary quality texture exists
+PASS repaired atlas plist primary quality texture pointer unchanged
+PASS repaired atlas plist primary quality texture GL name unchanged
+PASS repaired atlas plist primary quality texture pixels unchanged
+PASS repaired atlas plist atlas texture exists
+PASS repaired atlas plist atlas texture pointer unchanged
+PASS repaired atlas plist atlas GL name unchanged
+PASS repaired atlas plist atlas dimensions are 12x6
+PASS repaired atlas plist atlas sampler parameters preserved
+PASS repaired atlas plist atlas batch keeps the atlas texture
+PASS repaired atlas plist atlas canonical frame A membership and identity updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a exists
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a uses atlas texture
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a rectangle updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a rotation updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a offset updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a original size updated
+PASS repaired atlas plist atlas frame A lookup follows canonical or alias target
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a exists
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a uses atlas texture
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a rectangle updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a rotation updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a offset updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-a original size updated
+PASS repaired atlas plist atlas frame B membership updated
+PASS repaired atlas plist atlas removed frame B remains safe and blank for retained animations
+PASS repaired atlas plist atlas frame C membership updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-c exists
+PASS repaired atlas plist frame atr-runtime-atlas-frame-c retained identity unchanged
+PASS repaired atlas plist frame atr-runtime-atlas-frame-c uses atlas texture
+PASS repaired atlas plist frame atr-runtime-atlas-frame-c rectangle updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-c rotation updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-c offset updated
+PASS repaired atlas plist frame atr-runtime-atlas-frame-c original size updated
+PASS repaired atlas plist atlas alias A target updated
+PASS repaired atlas plist atlas alias B membership updated
+PASS repaired atlas plist atlas alias C membership updated
+PASS repaired atlas plist atlas direct sprite rectangle updated
+PASS repaired atlas plist atlas direct sprite rotation updated
+PASS repaired atlas plist atlas batched sprite rectangle updated
+PASS repaired atlas plist atlas batched sprite rotation updated
+PASS repaired atlas plist alias sprite resolves the current alias target
+PASS repaired atlas plist alias sprite exists
+PASS repaired atlas plist alias sprite uses the current atlas texture
+PASS repaired atlas plist alias sprite rectangle follows the alias target
+PASS repaired atlas plist alias sprite rotation follows the alias target
+PASS repaired atlas frame A pixels remain current
+NOTE second atlas PNG and texture filename migration written; waiting for canonical and batch migration
+PASS atlas texture filename migration primary primary texture exists
+PASS atlas texture filename migration primary primary texture pointer unchanged
+PASS atlas texture filename migration primary primary texture GL name unchanged
+PASS atlas texture filename migration primary primary texture dimensions are 8x4
+PASS atlas texture filename migration primary primary texture pixels match expected data
+PASS atlas texture filename migration primary primary texture sampler parameters preserved
+PASS atlas texture filename migration primary scene and sprite state preserved
+PASS atlas texture filename migration primary direct sprite still uses texture
+PASS atlas texture filename migration primary sprite batch still uses texture
+PASS atlas texture filename migration primary batched sprite still uses texture
+PASS atlas texture filename migration primary primary texture direct sprite rect updated
+PASS atlas texture filename migration primary primary texture batched sprite rect updated
+PASS atlas texture filename migration primary quality texture exists
+PASS atlas texture filename migration primary quality texture pointer unchanged
+PASS atlas texture filename migration primary quality texture GL name unchanged
+PASS atlas texture filename migration primary quality texture pixels unchanged
+PASS atlas texture filename migration canonical frame A has a migrated texture
+PASS atlas texture filename migration uses the second PNG texture object
+PASS atlas texture filename migration preserves canonical frame A identity
+PASS atlas texture filename migration preserves canonical frame C identity
+PASS atlas texture filename migration migrates the atlas batch texture
+PASS atlas texture filename migration migrates the direct atlas sprite texture
+PASS atlas texture filename migration migrates the batched atlas sprite texture
+PASS atlas texture filename migration migrated frame A pixels are visible
+PASS atlas texture filename migration migrated frame C pixels are visible
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-a exists
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-a retained identity unchanged
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-a uses atlas texture
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-a rectangle updated
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-a rotation updated
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-a offset updated
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-a original size updated
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-c exists
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-c retained identity unchanged
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-c uses atlas texture
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-c rectangle updated
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-c rotation updated
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-c offset updated
+PASS atlas texture filename migration frame atr-runtime-atlas-frame-c original size updated
+PASS atlas texture filename migration alias sprite resolves the current alias target
+PASS atlas texture filename migration alias sprite exists
+PASS atlas texture filename migration alias sprite uses the current atlas texture
+PASS atlas texture filename migration alias sprite rectangle follows the alias target
+PASS atlas texture filename migration alias sprite rotation follows the alias target
+PASS atlas texture filename migration keeps the existing scene and sprite graph
+RESULT PASS

@@ -1,0 +1,24 @@
+PASS performance test uses isolated game and save directories
+PASS official Stereo Madness level is available
+PASS created native PlayLayer scene for official level 1
+PASS created gameplay performance probe
+PASS created and cached the 4x4 defer fixture before settle
+PASS official level entered a native PlayLayer
+PASS captured native PlayLayer frame samples
+PASS no resource discovery runs during settled gameplay without file changes
+PASS no texture uploads during settled gameplay without file changes
+PASS captured live reload service ticks during gameplay
+NOTE native gameplay frame interval ms: samples=893, p50=5.554, p95=5.762, p99=6.009, max=36.340
+NOTE live reload tick timing ms: ticks=893, average=0.004, max=0.046, discoveries=0, image-uploads=0
+NOTE defer-while-playing enabled; waiting for the service setting poll
+PASS defer regression still has a native PlayLayer
+PASS defer regression starts while the native PlayLayer is unpaused
+PASS wrote green PNG while native gameplay was active
+PASS native PlayLayer remains alive after deferred edit
+PASS native PlayLayer remains unpaused while deferred edit is pending
+PASS defer-while-playing performs no PNG upload during active gameplay
+PASS defer-while-playing keeps the old red pixels during active gameplay
+NOTE native PlayLayer paused; waiting for the deferred upload to commit
+PASS deferred PNG upload commits after native gameplay pause
+PASS deferred PNG upload exposes the new green pixels after pause
+RESULT PASS

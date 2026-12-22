@@ -1,0 +1,66 @@
+Startup diagnosis, 2026-10-04. Isolated GD 2.2081 + Geode + instrumented Auto Texture Reloader 1.2.0.
+The skip-discover run is a diagnostic control, not an installable fix.
+
+baseline-1
+20:18:52 INFO  [Main] [Auto Texture Reloader]: [startup-audit] isolated=true skip-discover=false
+20:18:52 INFO  [Main] [Auto Texture Reloader]: [startup-audit] service-start call=1 ms=0.290
+20:18:52 INFO  [Main] [Auto Texture Reloader]: [startup-audit] menu-init call=1 ms=11.460
+20:18:52 INFO  [Main] [Auto Texture Reloader]: [startup-audit] inventory textures=41 atlases=18 cache-textures=46 cache-frames=8516
+20:18:52 INFO  [Main] [Auto Texture Reloader]: [startup-audit] discover call=1 ms=183.309
+20:18:52 INFO  [Main] [Auto Texture Reloader]: [startup-audit] slow-tick index=1 ms=183.327
+20:18:54 INFO  [Main] [Auto Texture Reloader]: [startup-audit] inventory textures=41 atlases=19 cache-textures=46 cache-frames=8520
+20:18:54 INFO  [Main] [Auto Texture Reloader]: [startup-audit] discover call=2 ms=5.050
+20:18:54 INFO  [Main] [Auto Texture Reloader]: [startup-audit] slow-tick index=548 ms=5.056
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] inventory textures=42 atlases=20 cache-textures=47 cache-frames=8533
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] discover call=3 ms=5.314
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] slow-tick index=1107 ms=5.320
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=service-start calls=1 total-ms=0.290 max-ms=0.290
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=menu-init calls=1 total-ms=11.460 max-ms=11.460
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=discover calls=3 total-ms=193.674 max-ms=183.309
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=observe-atlas calls=28 total-ms=180.721 max-ms=77.072
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=load-document calls=48 total-ms=156.348 max-ms=37.254
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=read-snapshot calls=48 total-ms=4.391 max-ms=1.482
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=validate-xml calls=48 total-ms=48.300 max-ms=9.641
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=native-parse calls=48 total-ms=103.153 max-ms=27.502
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=make-frame calls=8354 total-ms=9.928 max-ms=0.006
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=watcher-set-paths calls=3 total-ms=0.433 max-ms=0.158
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] menu-frame samples=1154 p50-ms=4.161 p99-ms=4.836 max-ms=185.082
+20:18:57 INFO  [Main] [Auto Texture Reloader]: [startup-audit] ticks=1154 total-ms=196.346 max-ms=183.327 COMPLETE
+
+baseline-2
+20:19:04 INFO  [Main] [Auto Texture Reloader]: [startup-audit] isolated=true skip-discover=false
+20:19:04 INFO  [Main] [Auto Texture Reloader]: [startup-audit] menu-init call=1 ms=9.184
+20:19:04 INFO  [Main] [Auto Texture Reloader]: [startup-audit] inventory textures=42 atlases=19 cache-textures=47 cache-frames=8519
+20:19:04 INFO  [Main] [Auto Texture Reloader]: [startup-audit] discover call=1 ms=217.690
+20:19:04 INFO  [Main] [Auto Texture Reloader]: [startup-audit] slow-tick index=1 ms=217.708
+20:19:07 INFO  [Main] [Auto Texture Reloader]: [startup-audit] inventory textures=43 atlases=20 cache-textures=48 cache-frames=8532
+20:19:07 INFO  [Main] [Auto Texture Reloader]: [startup-audit] discover call=2 ms=5.376
+20:19:07 INFO  [Main] [Auto Texture Reloader]: [startup-audit] slow-tick index=509 ms=5.381
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=service-start calls=1 total-ms=0.056 max-ms=0.056
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=menu-init calls=1 total-ms=9.184 max-ms=9.184
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=discover calls=2 total-ms=223.066 max-ms=217.690
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=observe-atlas calls=28 total-ms=214.580 max-ms=95.630
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=load-document calls=48 total-ms=180.496 max-ms=46.020
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=read-snapshot calls=48 total-ms=3.844 max-ms=0.733
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=validate-xml calls=48 total-ms=52.121 max-ms=10.101
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=native-parse calls=48 total-ms=124.014 max-ms=36.015
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=make-frame calls=8353 total-ms=10.415 max-ms=0.099
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=watcher-set-paths calls=2 total-ms=0.302 max-ms=0.156
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] menu-frame samples=1148 p50-ms=4.171 p99-ms=4.670 max-ms=219.163
+20:19:09 INFO  [Main] [Auto Texture Reloader]: [startup-audit] ticks=1148 total-ms=225.751 max-ms=217.708 COMPLETE
+
+skip-discover
+20:18:58 INFO  [Main] [Auto Texture Reloader]: [startup-audit] isolated=true skip-discover=true
+20:18:58 INFO  [Main] [Auto Texture Reloader]: [startup-audit] menu-init call=1 ms=9.360
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=service-start calls=1 total-ms=0.054 max-ms=0.054
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=menu-init calls=1 total-ms=9.360 max-ms=9.360
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=discover calls=0 total-ms=0.000 max-ms=0.000
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=observe-atlas calls=0 total-ms=0.000 max-ms=0.000
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=load-document calls=0 total-ms=0.000 max-ms=0.000
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=read-snapshot calls=0 total-ms=0.000 max-ms=0.000
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=validate-xml calls=0 total-ms=0.000 max-ms=0.000
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=native-parse calls=0 total-ms=0.000 max-ms=0.000
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=make-frame calls=0 total-ms=0.000 max-ms=0.000
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] phase=watcher-set-paths calls=0 total-ms=0.000 max-ms=0.000
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] menu-frame samples=1200 p50-ms=4.165 p99-ms=5.104 max-ms=9.231
+20:19:03 INFO  [Main] [Auto Texture Reloader]: [startup-audit] ticks=1200 total-ms=3.503 max-ms=0.204 COMPLETE

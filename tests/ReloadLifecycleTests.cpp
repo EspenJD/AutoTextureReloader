@@ -1,0 +1,174 @@
+#ifdef ATR_RUNTIME_TESTS
+
+#include <Geode/Geode.hpp>
+#include <Geode/modify/MenuLayer.hpp>
+#include <Geode/cocos/platform/CCGL.h>
+#include <Geode/cocos/platform/CCImage.h>
+#include "../src/SpriteRefresh.hpp"
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <vector>
+
+using namespace geode::prelude;
+
+namespace {
+int g_cycles = 0;
+int g_failures = 0;
+bool g_started = false;
+bool g_finished = false;
+CCSize g_expectedResolution{};
+std::vector<std::string> g_results;
+Ref<CCSprite> g_probeSprite;
+std::filesystem::path g_probePath;
+std::chrono::steady_clock::time_point g_written;
+
+void check(bool condition, std::string const& text) {
+    g_results.push_back(std::string(condition ? "PASS " : "FAIL ") + text);
+    if (!condition) ++g_failures;
+    log::info("[reload-lifecycle-tests] {}", g_results.back());
+}
+
+bool isolated() {
+    auto game = std::filesystem::absolute(dirs::getGameDir());
+    auto save = dirs::getSaveDir().filename().string();
+    std::transform(save.begin(), save.end(), save.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return game.filename() == "runtime"
+        && std::filesystem::absolute(dirs::getResourcesDir()).parent_path() == game
+        && save == "autotexturereloadertest";
+}
+
+void finish() {
+    if (g_finished) return;
+    g_finished = true;
+    // Release test-owned Cocos objects while the engine and GL context still
+    // exist, rather than leaving them to DLL static destruction at exit.
+    g_probeSprite = nullptr;
+    atr::sprite_refresh::refresh();
+    std::error_code error;
+    if (!g_probePath.empty()) std::filesystem::remove(g_probePath, error);
+    auto output = std::filesystem::absolute(dirs::getGameDir()).parent_path()
+        / "runtime-results" / "reload-lifecycle-tests.txt";
+    std::ofstream report(output);
+    for (auto const& line : g_results) report << line << '\n';
+    report << (g_failures ? "RESULT FAIL\n" : "RESULT PASS\n");
+    report.close();
+    CCDirector::sharedDirector()->end();
+}
+
+bool writeProbe(unsigned char red, unsigned char green) {
+    unsigned char pixels[4 * 4 * 4];
+    for (int i = 0; i < 16; ++i) {
+        pixels[i * 4] = red;
+        pixels[i * 4 + 1] = green;
+        pixels[i * 4 + 2] = 0;
+        pixels[i * 4 + 3] = 255;
+    }
+    CCImage image;
+    if (!image.initWithImageData(pixels, sizeof(pixels), CCImage::kFmtRawData, 4, 4, 8))
+        return false;
+    return image.saveToFile(utils::string::pathToString(g_probePath).c_str(), false);
+}
+
+class $modify(ReloadLifecycleMenu, MenuLayer) {
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        if (!Loader::get()->getLaunchFlag("auto-texture-reload-tests") || g_finished) return true;
+        if (!g_started) {
+            g_started = true;
+            check(isolated(), "native reload test uses isolated game and save directories");
+            if (g_failures) { finish(); return true; }
+            FMODAudioEngine::sharedEngine()->setBackgroundMusicVolume(0.f);
+        } else {
+            check(true, "returned to native menu after reload " + std::to_string(g_cycles));
+            auto frame = CCEGLView::sharedOpenGLView()->getFrameSize();
+            if (g_expectedResolution.width > 0) {
+                check(std::abs(frame.width - g_expectedResolution.width) < 2.f
+                    && std::abs(frame.height - g_expectedResolution.height) < 2.f,
+                    "window resolution applied after reload " + std::to_string(g_cycles));
+            }
+            auto* sprite = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+            check(sprite && sprite->getTexture() && sprite->getContentSize().width > 0,
+                "native atlas sprite usable after reload " + std::to_string(g_cycles));
+        }
+        scheduleOnce(schedule_selector(ReloadLifecycleMenu::nextReload), .4f);
+        return true;
+    }
+
+    void nextReload(float) {
+        if (g_cycles < 4) {
+            ++g_cycles;
+            g_expectedResolution = g_cycles % 2 ? CCSize{800.f, 600.f} : CCSize{1024.f, 768.f};
+            auto quality = g_cycles % 2 ? TextureQuality::kTextureQualityLow : TextureQuality::kTextureQualityHigh;
+            // Use the native graphics-settings transition, including window
+            // resizing, content-scale changes, cache teardown and menu reload.
+            auto* scene = GraphicsReloadLayer::scene(quality, g_expectedResolution, false, false, false, true);
+            check(scene != nullptr, "created native graphics reload " + std::to_string(g_cycles));
+            if (!scene) { finish(); return; }
+            CCDirector::sharedDirector()->replaceScene(scene);
+        } else if (g_cycles < 6) {
+            ++g_cycles;
+            log::info("[reload-lifecycle-tests] starting full resource reload {}", g_cycles);
+            GameManager::get()->reloadAll(false, false, false, false, true);
+        } else {
+            g_probePath = dirs::getResourcesDir() / "atr-lifecycle-probe.png";
+            check(writeProbe(255, 0), "created fresh texture after native reloads");
+            g_probeSprite = CCSprite::create(utils::string::pathToString(g_probePath).c_str());
+            check(g_probeSprite && g_probeSprite->getTexture(), "loaded fresh sprite after native reloads");
+            // Wait for the loaded-file poller to subscribe before replacing it.
+            scheduleOnce(schedule_selector(ReloadLifecycleMenu::replaceProbe), 1.f);
+        }
+    }
+
+    void replaceProbe(float) {
+        check(writeProbe(0, 255), "replaced PNG after native reloads");
+        g_written = std::chrono::steady_clock::now();
+        schedule(schedule_selector(ReloadLifecycleMenu::verifyProbe));
+    }
+
+    void verifyProbe(float) {
+        if (std::chrono::steady_clock::now() - g_written < std::chrono::seconds(3)) return;
+        unschedule(schedule_selector(ReloadLifecycleMenu::verifyProbe));
+        auto* texture = g_probeSprite ? g_probeSprite->getTexture() : nullptr;
+        bool green = false;
+        if (texture) {
+            GLint binding = 0;
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+            glBindTexture(GL_TEXTURE_2D, texture->getName());
+            GLint width = 0, height = 0;
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+            if (width == 4 && height == 4) {
+                GLint packBuffer = 0, alignment = 0, rowLength = 0, skipRows = 0, skipPixels = 0;
+                glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
+                glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+                glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+                glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
+                glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                glPixelStorei(GL_PACK_ALIGNMENT, 1);
+                glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+                glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+                glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+                unsigned char pixels[4 * 4 * 4]{};
+                glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+                green = pixels[0] == 0 && pixels[1] == 255 && pixels[3] == 255;
+                glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+                glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+                glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
+                glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, packBuffer);
+            }
+            glBindTexture(GL_TEXTURE_2D, binding);
+        }
+        check(green, "live PNG reload still updates GPU pixels after six native reloads");
+        finish();
+    }
+};
+}
+#endif

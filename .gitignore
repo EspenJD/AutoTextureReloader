@@ -1,0 +1,6 @@
+/build/
+/build-*/
+/dist/
+/.vs/
+/.vscode/
+*.user

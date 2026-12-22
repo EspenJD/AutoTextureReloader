@@ -1,0 +1,23 @@
+{
+    "geode": "5.7.1",
+    "gd": { "win": "2.2081" },
+    "id": "snix.auto_texture_reloader",
+    "name": "Auto Texture Reloader",
+    "version": "1.2.1",
+    "developer": "Snix",
+    "description": "Edit or replace textures in Resources and see them update live, without reloading the game.",
+    "settings": {
+        "enabled": {
+            "name": "Live texture reload",
+            "description": "Automatically refresh PNG textures and sprite-sheet PLIST layouts in Resources, including subfolders, resized images, and repacked sheets.",
+            "type": "bool",
+            "default": true
+        },
+        "defer-while-playing": {
+            "name": "Defer changes while playing",
+            "description": "Keep saved changes queued during a level attempt, and apply them when you pause or leave the level. Useful when replacing large sheets.",
+            "type": "bool",
+            "default": false
+        }
+    }
+}

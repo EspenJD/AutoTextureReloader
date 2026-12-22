@@ -1,0 +1,28 @@
+PASS native reload test uses isolated game and save directories
+PASS created native graphics reload 1
+PASS returned to native menu after reload 1
+PASS window resolution applied after reload 1
+PASS native atlas sprite usable after reload 1
+PASS created native graphics reload 2
+PASS returned to native menu after reload 2
+PASS window resolution applied after reload 2
+PASS native atlas sprite usable after reload 2
+PASS created native graphics reload 3
+PASS returned to native menu after reload 3
+PASS window resolution applied after reload 3
+PASS native atlas sprite usable after reload 3
+PASS created native graphics reload 4
+PASS returned to native menu after reload 4
+PASS window resolution applied after reload 4
+PASS native atlas sprite usable after reload 4
+PASS returned to native menu after reload 5
+PASS window resolution applied after reload 5
+PASS native atlas sprite usable after reload 5
+PASS returned to native menu after reload 6
+PASS window resolution applied after reload 6
+PASS native atlas sprite usable after reload 6
+PASS created fresh texture after native reloads
+PASS loaded fresh sprite after native reloads
+PASS replaced PNG after native reloads
+PASS live PNG reload still updates GPU pixels after six native reloads
+RESULT PASS
