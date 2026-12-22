@@ -8,6 +8,7 @@
 #include <Geode/cocos/platform/CCImage.h>
 #include <Geode/modify/MenuLayer.hpp>
 
+#include "../src/Paths.hpp"
 #include "../src/ReloadDiagnostics.hpp"
 
 #include <algorithm>
@@ -29,7 +30,7 @@ namespace {
 constexpr std::string_view kTestExecutableName = "AutoTextureReloaderTest";
 constexpr auto kSettleDuration = std::chrono::seconds(3);
 constexpr auto kMeasureDuration = std::chrono::seconds(5);
-constexpr auto kDeferSettingWait = std::chrono::milliseconds(750);
+constexpr auto kDeferSettingWait = std::chrono::milliseconds(200);
 constexpr auto kDeferActiveWait = std::chrono::seconds(1);
 constexpr auto kDeferPausedWait = std::chrono::seconds(2);
 
@@ -64,23 +65,23 @@ void note(std::string const& text) {
 }
 
 bool isolated() {
-    auto game = std::filesystem::absolute(dirs::getGameDir());
-    auto save = dirs::getSaveDir().filename().string();
+    auto game = std::filesystem::absolute(std::filesystem::path(dirs::getGameDir().native()));
+    auto save = std::filesystem::path(dirs::getSaveDir().native()).filename().string();
     std::transform(save.begin(), save.end(), save.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
     return game.filename() == "runtime"
-        && std::filesystem::absolute(dirs::getResourcesDir()).parent_path() == game
+        && std::filesystem::absolute(std::filesystem::path(dirs::getResourcesDir().native())).parent_path() == game
         && save == "autotexturereloadertest";
 }
 
 std::filesystem::path resultPath() {
-    return std::filesystem::absolute(dirs::getGameDir()).parent_path()
+    return std::filesystem::absolute(std::filesystem::path(dirs::getGameDir().native())).parent_path()
         / "runtime-results" / "performance-tests.txt";
 }
 
 std::string pathString(std::filesystem::path const& path) {
-    auto result = utils::string::pathToString(path);
+    auto result = atr::toUtf8(path);
     std::replace(result.begin(), result.end(), '\\', '/');
     return result;
 }
@@ -233,7 +234,7 @@ private:
     };
 
     bool prepareDeferFixture() {
-        g_deferPath = std::filesystem::absolute(dirs::getResourcesDir()) /
+        g_deferPath = std::filesystem::absolute(std::filesystem::path(dirs::getResourcesDir().native())) /
             "atr-performance-defer.png";
         std::error_code error;
         std::filesystem::remove(g_deferPath, error);
@@ -267,7 +268,7 @@ private:
         g_deferSettingChanged = true;
         m_phase = Phase::DeferSettingWait;
         m_phaseUntil = now + kDeferSettingWait;
-        note("defer-while-playing enabled; waiting for the service setting poll");
+        note("defer-while-playing enabled; it must apply at once");
     }
 
     void beginDeferFileReplacement(Clock::time_point now) {
@@ -415,8 +416,8 @@ private:
             ? 0.0 : diagnostics.tickTotalMs / static_cast<double>(diagnostics.ticks);
 
         check(!m_samples.empty(), "captured native PlayLayer frame samples");
-        check(diagnostics.discoveries == 0,
-            "no resource discovery runs during settled gameplay without file changes");
+        check(diagnostics.imageRequests == 0 && diagnostics.atlasCommits == 0,
+            "nothing is reloaded during settled gameplay without file changes");
         check(diagnostics.imageUploads == 0,
             "no texture uploads during settled gameplay without file changes");
         check(diagnostics.ticks > 0,
@@ -427,10 +428,9 @@ private:
             "p99={:.3f}, max={:.3f}",
             m_samples.size(), p50, p95, p99, max));
         note(fmt::format(
-            "live reload tick timing ms: ticks={}, average={:.3f}, max={:.3f}, "
-            "discoveries={}, image-uploads={}",
+            "live reload tick timing ms: ticks={}, average={:.5f}, max={:.5f}, image-uploads={}",
             diagnostics.ticks, averageTickMs, diagnostics.tickMaxMs,
-            diagnostics.discoveries, diagnostics.imageUploads));
+            diagnostics.imageUploads));
         beginDeferRegression(Clock::now());
     }
 
@@ -454,7 +454,7 @@ void openPerformanceScene() {
         return;
     }
 
-    auto* scene = PlayLayer::scene(level, false, false);
+    auto* scene = PlayLayer::scene(level, false);
     check(scene != nullptr, "created native PlayLayer scene for official level 1");
     if (!scene) {
         note("BLOCKER: PlayLayer::scene could not create the official level scene");

@@ -1,6 +1,17 @@
+<#
+Builds the mod with its tests, runs them in a private copy of the game, and
+then builds the installable package without them.
+
+The game copy lives in build\runtime, saves to %LOCALAPPDATA%\AutoTextureReloaderTest
+and never touches the installed game or its saves. It runs muted and in the
+background; see tests\quiet-host.
+#>
 [CmdletBinding()]
 param(
-    [string]$GameDirectory = 'C:\Program Files (x86)\Steam\steamapps\common\Geometry Dash'
+    [string]$GameDirectory = 'C:\Program Files (x86)\Steam\steamapps\common\Geometry Dash',
+    # Also measure speed. Takes about a minute and wants an otherwise idle computer.
+    [switch]$Benchmark,
+    [int]$Jobs = [Math]::Max(1, [Environment]::ProcessorCount - 2)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,141 +21,104 @@ $buildDirectory = Join-Path $projectDirectory 'build'
 $runtimeDirectory = Join-Path $buildDirectory 'runtime'
 $resultsDirectory = Join-Path $buildDirectory 'runtime-results'
 $testExecutable = Join-Path $runtimeDirectory 'AutoTextureReloaderTest.exe'
-$testPackage = Join-Path $buildDirectory 'snix.auto_texture_reloader.geode'
-$reportPath = Join-Path $resultsDirectory 'runtime-tests.txt'
+$packageName = 'snix.auto_texture_reloader.geode'
 
-New-Item -ItemType Directory -Force -Path $buildDirectory | Out-Null
-
-$buildFullPath = [System.IO.Path]::GetFullPath($buildDirectory)
-$runtimeFullPath = [System.IO.Path]::GetFullPath($runtimeDirectory)
-$resultsFullPath = [System.IO.Path]::GetFullPath($resultsDirectory)
-$runtimePrefix = $buildFullPath.TrimEnd([System.IO.Path]::DirectorySeparatorChar) +
-    [System.IO.Path]::DirectorySeparatorChar
-if (-not $runtimeFullPath.StartsWith($runtimePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw "Refusing to use runtime directory outside the project build directory: $runtimeFullPath"
+foreach ($required in 'GeometryDash.exe', 'Geode.dll', 'Resources', 'geode\resources\geode.loader') {
+    if (-not (Test-Path -LiteralPath (Join-Path $GameDirectory $required))) {
+        throw "GameDirectory must contain Geometry Dash with Geode installed; $required is missing from $GameDirectory."
+    }
 }
-if (-not $resultsFullPath.StartsWith($runtimePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw "Refusing to use results directory outside the project build directory: $resultsFullPath"
-}
-
-$gameFullPath = [System.IO.Path]::GetFullPath($GameDirectory)
-if (-not (Test-Path -LiteralPath (Join-Path $gameFullPath 'GeometryDash.exe'))) {
-    throw 'GameDirectory must contain Geometry Dash.exe.'
-}
-if (-not (Test-Path -LiteralPath (Join-Path $gameFullPath 'Geode.dll'))) {
-    throw 'GameDirectory must contain Geometry Dash with Geode installed.'
-}
-if (-not (Test-Path -LiteralPath (Join-Path $gameFullPath 'Resources'))) {
-    throw 'GameDirectory must contain its Resources directory.'
-}
-if (-not (Test-Path -LiteralPath (Join-Path $gameFullPath 'geode\resources\geode.loader'))) {
-    throw 'GameDirectory must contain geode\resources\geode.loader.'
-}
-
 if (Get-Process -Name AutoTextureReloaderTest -ErrorAction SilentlyContinue) {
     throw 'An isolated AutoTextureReloaderTest process is already running.'
 }
 
-function Build-Mod([bool]$WithTests) {
-    $testFlag = if ($WithTests) { 'ON' } else { 'OFF' }
-    $configureName = if ($WithTests) { 'configure-runtime-tests.log' } else { 'configure-release.log' }
-    $buildName = if ($WithTests) { 'runtime-test-build.log' } else { 'release-build.log' }
-    $configureLog = Join-Path $buildDirectory $configureName
-    $buildLog = Join-Path $buildDirectory $buildName
-
-    & cmake -S $projectDirectory -B $buildDirectory -G 'Visual Studio 17 2022' -A x64 `
-        "-DATR_RUNTIME_TESTS=$testFlag" '-DATR_BUILD_TESTS=ON' *> $configureLog
-    if ($LASTEXITCODE -ne 0) {
-        throw "CMake configuration failed; see $configureLog."
+# Geode 6.1.0's headers need Clang; it uses the headers and linker of Visual Studio.
+function Use-Compiler {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio with the C++ workload is required.' }
+    $visualStudio = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (-not $visualStudio) { throw 'Visual Studio with the C++ workload is required.' }
+    # vcvars64.bat runs vswhere itself.
+    $env:PATH = "$(Split-Path $vswhere);$env:PATH"
+    cmd /c "`"$visualStudio\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+        if ($_ -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "env:$($Matches[1])" -Value $Matches[2] }
     }
-
-    & cmake --build $buildDirectory --config Release --parallel 8 *> $buildLog
-    if ($LASTEXITCODE -ne 0) {
-        throw "Build failed; see $buildLog."
-    }
+    $clang = @(
+        "$env:ProgramFiles\LLVM\bin\clang-cl.exe"
+        "$visualStudio\VC\Tools\Llvm\x64\bin\clang-cl.exe"
+        (Get-Command clang-cl.exe -ErrorAction SilentlyContinue).Source
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if (-not $clang) { throw 'LLVM (clang-cl.exe) is required.' }
+    $env:PATH = "$(Split-Path $clang);$env:PATH"
+    $clang.Replace('\', '/')
 }
 
-function Copy-IsolatedGame {
-    if (Test-Path -LiteralPath $runtimeDirectory) {
-        Remove-Item -LiteralPath $runtimeDirectory -Recurse -Force
-    }
-    if (Test-Path -LiteralPath $resultsDirectory) {
-        Remove-Item -LiteralPath $resultsDirectory -Recurse -Force
-    }
-
-    New-Item -ItemType Directory -Force -Path $runtimeDirectory, $resultsDirectory,
-        (Join-Path $runtimeDirectory 'geode\mods'),
-        (Join-Path $runtimeDirectory 'geode\resources') | Out-Null
-
-    Copy-Item -LiteralPath (Join-Path $gameFullPath 'GeometryDash.exe') -Destination $testExecutable
-    Get-ChildItem -LiteralPath $gameFullPath -Filter '*.dll' |
-        Where-Object { $_.Name -ne 'legacy.dll' } |
-        Copy-Item -Destination $runtimeDirectory
-    Copy-Item -LiteralPath (Join-Path $gameFullPath 'steam_appid.txt') -Destination $runtimeDirectory
-    Copy-Item -LiteralPath (Join-Path $gameFullPath 'Resources') -Destination $runtimeDirectory -Recurse -Force
-    Copy-Item -LiteralPath (Join-Path $gameFullPath 'geode\resources\geode.loader') `
-        -Destination (Join-Path $runtimeDirectory 'geode\resources') -Recurse -Force
-
-    if (-not (Test-Path -LiteralPath $testPackage)) {
-        throw "Tests-on package was not produced: $testPackage"
-    }
-    Copy-Item -LiteralPath $testPackage `
-        -Destination (Join-Path $runtimeDirectory 'geode\mods\snix.auto_texture_reloader.geode')
+function Invoke-Build([string]$Source, [string]$Name, [string[]]$Options) {
+    # Windows PowerShell treats anything a program writes to stderr as an error.
+    $ErrorActionPreference = 'Continue'
+    $directory = Join-Path $buildDirectory $Name
+    $log = Join-Path $buildDirectory "$Name.log"
+    & cmake -S $Source -B $directory -G Ninja -DCMAKE_BUILD_TYPE=Release `
+        "-DCMAKE_C_COMPILER=$compiler" "-DCMAKE_CXX_COMPILER=$compiler" `
+        -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DFMT_MODULE=OFF @Options *> $log
+    if ($LASTEXITCODE) { throw "CMake configuration failed; see $log." }
+    & cmake --build $directory --parallel $Jobs *>> $log
+    if ($LASTEXITCODE) { throw "Build failed; see $log." }
+    $directory
 }
 
-function Run-GameTests([string]$LaunchFlag, [string]$ReportName) {
+function Copy-IsolatedGame([string[]]$Packages) {
+    New-Item -ItemType Directory -Force -Path $resultsDirectory,
+        "$runtimeDirectory\geode\mods", "$runtimeDirectory\geode\resources" | Out-Null
+    Copy-Item -LiteralPath (Join-Path $GameDirectory 'GeometryDash.exe') -Destination $testExecutable
+    Get-ChildItem -LiteralPath $GameDirectory -Filter '*.dll' |
+        Where-Object Name -ne 'legacy.dll' | Copy-Item -Destination $runtimeDirectory
+    Copy-Item -LiteralPath (Join-Path $GameDirectory 'steam_appid.txt') -Destination $runtimeDirectory
+    # Mirrors, so files left behind by an interrupted run disappear.
+    foreach ($folder in 'Resources', 'geode\resources\geode.loader') {
+        & robocopy (Join-Path $GameDirectory $folder) (Join-Path $runtimeDirectory $folder) /MIR /MT /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "Copying $folder failed." }
+    }
+    Remove-Item -Path "$runtimeDirectory\geode\mods\*.geode"
+    Copy-Item -LiteralPath $Packages -Destination "$runtimeDirectory\geode\mods"
+}
+
+function Invoke-GameTest([string]$LaunchFlag, [string]$ReportName, [int]$Timeout = 120) {
     $reportPath = Join-Path $resultsDirectory $ReportName
-    $testStarted = Get-Date
-    $testProcess = Start-Process -FilePath $testExecutable -WorkingDirectory $runtimeDirectory `
-        -ArgumentList $LaunchFlag -WindowStyle Hidden -PassThru
-    $testDeadline = (Get-Date).AddSeconds(180)
-    while (-not $testProcess.HasExited -and (Get-Date) -lt $testDeadline) {
-        [void]$testProcess.WaitForExit(1000)
+    if (Test-Path -LiteralPath $reportPath) { Remove-Item -LiteralPath $reportPath }
+    $process = & "$PSScriptRoot\Start-Quietly.ps1" -Executable $testExecutable -Arguments "--geode:$LaunchFlag"
+    if (-not $process.WaitForExit($Timeout * 1000)) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        throw "$LaunchFlag did not finish within $Timeout seconds; see build\runtime\geode\logs."
     }
-    if (-not $testProcess.HasExited) {
-        Stop-Process -Id $testProcess.Id -Force -ErrorAction SilentlyContinue
-        throw "Isolated game test $LaunchFlag timed out after 180 seconds. Inspect build/runtime/geode/logs."
+    # The game returns 1 after a normal shutdown, so the report decides.
+    if ($process.ExitCode -notin 0, 1) { throw "$LaunchFlag ended with exit code $($process.ExitCode)." }
+    if (-not (Test-Path -LiteralPath $reportPath)) { throw "$LaunchFlag did not produce $reportPath." }
+    $report = Get-Content -LiteralPath $reportPath
+    $failed = @($report -match '^FAIL ')
+    $passed = @($report -match '^PASS ').Count
+    if ($failed -or -not $passed -or $report -notcontains 'RESULT PASS') {
+        throw "$LaunchFlag failed; see ${reportPath}:`n$($failed -join "`n")"
     }
-    $testProcess.Refresh()
+    Write-Output ('{0,-36} {1,4} checks passed' -f $LaunchFlag, $passed)
+}
 
-    # GD 2.2081 can return 1 after a normal Cocos shutdown. The fresh report
-    # is authoritative and must pass in addition to the accepted exit code.
-    if ($testProcess.ExitCode -notin 0, 1) {
-        throw "Isolated game test failed with exit code $($testProcess.ExitCode)."
-    }
-    if (-not (Test-Path -LiteralPath $reportPath)) {
-        throw "The isolated game did not produce $reportPath."
-    }
-    $report = Get-Item -LiteralPath $reportPath
-    if ($report.LastWriteTime -lt $testStarted) {
-        throw "$reportPath is stale from an earlier game run."
-    }
-    if (-not (Select-String -LiteralPath $reportPath -Pattern '^RESULT PASS$' -Quiet)) {
-        throw "The isolated runtime report did not pass:`n$(Get-Content -Raw -LiteralPath $reportPath)"
-    }
+$compiler = Use-Compiler
+New-Item -ItemType Directory -Force -Path $buildDirectory | Out-Null
 
-    $passed = @(Select-String -LiteralPath $reportPath -Pattern '^PASS ').Count
-    if ($passed -lt 1) {
-        throw 'The isolated runtime report contains no passing checks.'
-    }
-    Write-Output "$passed automatic texture integration checks passed; engine exited normally ($($testProcess.ExitCode))."
-    Write-Output "Fresh report: $reportPath"
-}
-try {
-    Build-Mod $true
-    Copy-IsolatedGame
-    Run-GameTests '--geode:auto-texture-startup-tests' 'startup-tests.txt'
-    Run-GameTests '--geode:auto-texture-tests' 'runtime-tests.txt'
-    Run-GameTests '--geode:auto-texture-reload-tests' 'reload-lifecycle-tests.txt'
-    Run-GameTests '--geode:auto-texture-performance-tests' 'performance-tests.txt'
-}
-finally {
-    # The installable package must always be rebuilt without the opt-in game
-    # harness, even when the isolated run or its checks fail.
-    Build-Mod $false
-    $cachePath = Join-Path $buildDirectory 'CMakeCache.txt'
-    if ((Test-Path -LiteralPath $cachePath) -and
-        -not (Select-String -LiteralPath $cachePath -Pattern '^ATR_RUNTIME_TESTS:BOOL=OFF$' -Quiet)) {
-        throw 'Final Release configuration did not restore ATR_RUNTIME_TESTS=OFF.'
-    }
-}
+$tests = Invoke-Build $projectDirectory 'tests' '-DATR_RUNTIME_TESTS=ON', '-DATR_BUILD_TESTS=ON'
+$quietHost = Invoke-Build "$PSScriptRoot\quiet-host" 'quiet-host' @()
+
+& ctest --test-dir $tests --output-on-failure
+if ($LASTEXITCODE) { throw 'The standalone tests failed.' }
+
+Copy-IsolatedGame "$tests\$packageName", "$quietHost\snix.atr_quiet_host.geode"
+# One at a time: all of them use the same save folder, and some measure time.
+Invoke-GameTest 'auto-texture-scenario-tests' 'scenario-tests.txt'
+Invoke-GameTest 'auto-texture-tests' 'runtime-tests.txt'
+Invoke-GameTest 'auto-texture-reload-tests' 'reload-lifecycle-tests.txt'
+Invoke-GameTest 'auto-texture-performance-tests' 'performance-tests.txt'
+if ($Benchmark) { Invoke-GameTest 'auto-texture-benchmark' 'benchmark.txt' 240 }
+
+$release = Invoke-Build $projectDirectory 'release' '-DATR_RUNTIME_TESTS=OFF', '-DATR_BUILD_TESTS=OFF'
+Write-Output "Installable package: $release\$packageName"

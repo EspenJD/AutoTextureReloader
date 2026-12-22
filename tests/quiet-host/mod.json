@@ -1,0 +1,10 @@
+{
+    "geode": "6.1.0",
+    "gd": { "win": "2.2091" },
+    "id": "snix.atr_quiet_host",
+    "name": "ATR Quiet Test Host",
+    "version": "1.0.0",
+    "developer": "Snix",
+    "description": "Keeps the isolated Auto Texture Reloader test game silent, windowed and out of the way.",
+    "early-load": true
+}

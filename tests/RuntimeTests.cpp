@@ -14,8 +14,10 @@
 #include <Geode/binding/GJGarageLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 
+#include "../src/FrameTable.hpp"
+#include "../src/Paths.hpp"
 #include "../src/ReloadDiagnostics.hpp"
-#include "../src/SpriteRefresh.hpp"
+#include "../src/SpriteTracker.hpp"
 
 #include <algorithm>
 #include <array>
@@ -93,7 +95,7 @@ std::string lower(std::string value) {
 }
 
 std::string pathString(std::filesystem::path const& path) {
-    auto result = utils::string::pathToString(path);
+    auto result = atr::toUtf8(path);
     // Cocos' content manager treats resource names as URL-style paths even on
     // Windows.  Keep all fixture names in that form so an absolute filesystem
     // path and its Resources-relative spelling resolve identically.
@@ -102,13 +104,13 @@ std::string pathString(std::filesystem::path const& path) {
 }
 
 std::filesystem::path resultDirectory() {
-    return std::filesystem::absolute(dirs::getGameDir()).parent_path() / "runtime-results";
+    return std::filesystem::absolute(std::filesystem::path(dirs::getGameDir().native())).parent_path() / "runtime-results";
 }
 
 bool isolatedSavePaths() {
     auto const expected = lower(std::string(kTestExecutableName));
-    auto const saveName = lower(pathString(dirs::getSaveDir().filename()));
-    auto const geodeSaveParent = lower(pathString(dirs::getGeodeSaveDir().parent_path().filename()));
+    auto const saveName = lower(pathString(std::filesystem::path(dirs::getSaveDir().native()).filename()));
+    auto const geodeSaveParent = lower(pathString(std::filesystem::path(dirs::getGeodeSaveDir().native()).parent_path().filename()));
 
     auto writablePath = std::filesystem::path();
     if (auto fileUtils = CCFileUtils::sharedFileUtils()) {
@@ -121,8 +123,8 @@ bool isolatedSavePaths() {
 }
 
 bool isolatedGamePaths() {
-    auto const gameDirectory = std::filesystem::absolute(dirs::getGameDir());
-    auto const resourcesDirectory = std::filesystem::absolute(dirs::getResourcesDir());
+    auto const gameDirectory = std::filesystem::absolute(std::filesystem::path(dirs::getGameDir().native()));
+    auto const resourcesDirectory = std::filesystem::absolute(std::filesystem::path(dirs::getResourcesDir().native()));
     auto const gameName = lower(pathString(gameDirectory.filename()));
 
     // The runner is deliberately copied to build/runtime. Requiring this shape
@@ -143,12 +145,12 @@ bool verifyIsolationBeforeMutations() {
         g_report.check(false, "Cocos writable path available");
     }
 
-    auto const geodeSave = dirs::getGeodeSaveDir();
+    auto const geodeSave = std::filesystem::path(dirs::getGeodeSaveDir().native());
     g_report.check(lower(pathString(geodeSave.parent_path().filename())) ==
         lower(std::string(kTestExecutableName)), "isolated Geode save path");
 
-    auto const gameDirectory = std::filesystem::absolute(dirs::getGameDir());
-    auto const resourcesDirectory = std::filesystem::absolute(dirs::getResourcesDir());
+    auto const gameDirectory = std::filesystem::absolute(std::filesystem::path(dirs::getGameDir().native()));
+    auto const resourcesDirectory = std::filesystem::absolute(std::filesystem::path(dirs::getResourcesDir().native()));
     g_report.check(lower(pathString(gameDirectory.filename())) == "runtime",
         "isolated game directory");
     g_report.check(resourcesDirectory.parent_path() == gameDirectory,
@@ -671,7 +673,7 @@ public:
     }
 
 private:
-    static constexpr float kWaitAfterEdit = 2.0f;
+    static constexpr float kWaitAfterEdit = .5f;
 
     void abortTest(std::string_view reason) {
         g_report.check(false, reason);
@@ -961,98 +963,40 @@ private:
             prefix + " keeps the existing scene and sprite graph");
     }
 
-    void verifyWeakRefRetargetRegression() {
-        constexpr std::string_view stage = "WeakRef retarget regression";
-        auto const oldTexture = m_texture;
-        auto const newTexture = m_qualityTexture;
-        g_report.check(oldTexture != nullptr, "WeakRef regression old texture exists");
-        g_report.check(newTexture != nullptr, "WeakRef regression new texture exists");
-        if (!oldTexture || !newTexture) return;
+    /** Run the refresh which follows a resize on every sprite using a texture. */
+    static void refreshSpritesOf(CCTexture2D* texture) {
+        atr::ResizedTexture const resized{texture, texture->getContentSize()};
+        atr::SpriteTracker::get().refresh({}, {&resized, 1});
+    }
 
-        // These WeakRefs deliberately share the same Geode weak-ref pool
-        // controllers as the registry fields. They must remain attached to
-        // their original texture while one sprite entry is repeatedly
-        // retargeted through the production capture paths.
-        geode::WeakRef<CCTexture2D> oldTextureRef(oldTexture);
-        geode::WeakRef<CCTexture2D> newTextureRef(newTexture);
+    void verifyReleasedObjectsAreForgotten() {
+        constexpr std::string_view stage = "released objects";
+        auto& tracker = atr::SpriteTracker::get();
+        auto const textureCount = m_atlasTexture->retainCount();
+        auto const frameCount = m_atlasFrameA->retainCount();
+        auto const spriteCount = tracker.spriteCount();
 
-        auto oldFrame = new CCSpriteFrame();
-        auto newFrame = new CCSpriteFrame();
-        auto const frameRect = CCRectMake(0.f, 0.f, 2.f, 2.f);
-        auto const frameSize = CCSizeMake(2.f, 2.f);
-        auto const oldFrameInitialized = oldFrame->initWithTexture(
-            oldTexture, frameRect, false, CCPointZero, frameSize);
-        auto const newFrameInitialized = newFrame->initWithTexture(
-            newTexture, frameRect, false, CCPointZero, frameSize);
-        g_report.check(oldFrameInitialized && newFrameInitialized,
-            "WeakRef regression creates old and new frames");
-        if (!oldFrameInitialized || !newFrameInitialized) {
-            oldFrame->release();
-            newFrame->release();
-            return;
-        }
-
-        // Allocate directly instead of using createWithTexture so the probe
-        // has no autorelease retain during the expiry check below.
-        auto probe = new CCSprite();
-        auto const probeInitialized = probe->initWithTexture(oldTexture);
-        g_report.check(probeInitialized, "WeakRef regression creates probe sprite");
-        if (!probeInitialized) {
-            probe->release();
-            oldFrame->release();
-            newFrame->release();
-            return;
-        }
-        geode::WeakRef<CCSprite> probeRef(probe);
-
-        auto const oldCountBeforeCycles = oldTexture->retainCount();
-        auto const newCountBeforeCycles = newTexture->retainCount();
-        auto checkAssociations = [&](std::string_view suffix) {
-            auto oldLocked = oldTextureRef.lock();
-            auto newLocked = newTextureRef.lock();
-            g_report.check(oldLocked.data() == oldTexture,
-                std::string(stage) + " old texture association " + std::string(suffix));
-            g_report.check(newLocked.data() == newTexture,
-                std::string(stage) + " new texture association " + std::string(suffix));
-            g_report.check(oldTextureRef.valid() && newTextureRef.valid(),
-                std::string(stage) + " texture weak references remain valid " + std::string(suffix));
-        };
-
+        // Allocated directly, so that nothing but this function holds it.
+        auto const probe = new CCSprite();
+        g_report.check(probe->initWithSpriteFrame(m_atlasFrameA), std::string(stage) + ": probe sprite is created");
+        g_report.check(tracker.isTracked(probe) && tracker.spriteCount() == spriteCount + 1,
+            std::string(stage) + ": probe sprite is tracked");
         for (int pass = 0; pass < 8; ++pass) {
-            probe->setDisplayFrame(oldFrame);
-            atr::sprite_refresh::captureTexture(probe, oldTexture, true);
-            probe->setDisplayFrame(newFrame);
-            atr::sprite_refresh::captureTexture(probe, newTexture, true);
-            checkAssociations(fmt::format("after switch {}", pass));
+            probe->setDisplayFrame(m_atlasFrameB);
+            probe->setDisplayFrame(m_atlasFrameA);
+            probe->setTexture(m_qualityTexture);
         }
-
-        // Return the entry to its initial state before measuring the stable
-        // retain counts and releasing the probe.
-        probe->setDisplayFrame(oldFrame);
-        atr::sprite_refresh::captureTexture(probe, oldTexture, true);
-        checkAssociations("after restoring old texture");
-        g_report.check(oldTexture->retainCount() == oldCountBeforeCycles,
-            "WeakRef regression old texture retain count is stable");
-        g_report.check(newTexture->retainCount() == newCountBeforeCycles,
-            "WeakRef regression new texture retain count is stable");
-
-        // Dropping the last strong reference to the directly allocated probe
-        // must allow the weak pool to forget it. The registry's maintenance
-        // pass then removes the corresponding entry without affecting either
-        // independent texture association.
+        g_report.check(probe->retainCount() == 1 && m_atlasFrameA->retainCount() == frameCount,
+            std::string(stage) + ": tracking retains neither sprites nor frames");
+        g_report.check(atr::FrameTable::get().idOf(m_atlasFrameA) != 0,
+            std::string(stage) + ": loaded frame is known");
         probe->release();
-        oldFrame->release();
-        newFrame->release();
-        g_report.check(!probeRef.valid(),
-            "WeakRef regression probe expires after strong release");
-        atr::sprite_refresh::refresh();
-        g_report.check(!probeRef.valid(),
-            "WeakRef regression expired probe remains pruned");
-        checkAssociations("after probe cleanup");
-        g_report.check(oldTexture->retainCount() <= oldCountBeforeCycles,
-            "WeakRef regression old texture cleanup does not leak retains");
-        g_report.check(newTexture->retainCount() <= newCountBeforeCycles,
-            "WeakRef regression new texture cleanup does not leak retains");
+        g_report.check(!tracker.isTracked(probe) && tracker.spriteCount() == spriteCount,
+            std::string(stage) + ": sprite is forgotten as soon as it dies");
+        g_report.check(m_atlasTexture->retainCount() == textureCount,
+            std::string(stage) + ": texture retain count is unchanged");
+        refreshSpritesOf(m_atlasTexture);
+        g_report.check(true, std::string(stage) + ": refresh after the sprite died is safe");
     }
 
     static void replaceAll(std::string& text, std::string_view from,
@@ -1079,7 +1023,7 @@ private:
     }
 
     bool setupShipFixture() {
-        auto const sourceDirectory = std::filesystem::absolute(dirs::getResourcesDir()) / "icons";
+        auto const sourceDirectory = std::filesystem::absolute(std::filesystem::path(dirs::getResourcesDir().native())) / "icons";
         auto const sourcePlist = sourceDirectory / "ship_01-uhd.plist";
         auto const sourcePng = sourceDirectory / "ship_01-uhd.png";
         std::ifstream input(sourcePlist, std::ios::binary);
@@ -1146,9 +1090,19 @@ private:
         addChild(m_shipSprite, 1);
         m_shipBaselineSpriteOffset = m_shipSprite->getOffsetPosition();
 
-        g_report.check(m_shipTexture->getPixelsWide() == 557 &&
-            m_shipTexture->getPixelsHigh() == 121,
+        // The game's own artwork differs between versions, so compare with the
+        // PNG header and with what the native loader made of the plist.
+        unsigned char header[24]{};
+        std::ifstream(m_shipPngPath, std::ios::binary).read(reinterpret_cast<char*>(header), sizeof(header));
+        auto const bigEndian = [&header](int at) {
+            return unsigned(header[at]) << 24 | header[at + 1] << 16 | header[at + 2] << 8 | header[at + 3];
+        };
+        g_report.check(m_shipTexture->getPixelsWide() == bigEndian(16) &&
+            m_shipTexture->getPixelsHigh() == bigEndian(20),
             "copied real ship_01 texture dimensions are preserved");
+        m_shipBaselineRect = m_shipFrame->getRectInPixels();
+        g_report.check(m_shipBaselineRect.size.width > 0 && m_shipBaselineRect.size.height > 0,
+            "copied real ship_01 frame has an area");
         return true;
     }
 
@@ -1177,7 +1131,9 @@ private:
         if (frame) {
             g_report.check(pointInPixelsMatches(frame->getOffsetInPixels(), expectedOffsetX, 0),
                 prefix + " frame offset is updated");
-            g_report.check(rectInPixelsMatches(frame->getRectInPixels(), 0, 0, 182, 113),
+            g_report.check(rectInPixelsMatches(frame->getRectInPixels(),
+                m_shipBaselineRect.origin.x, m_shipBaselineRect.origin.y,
+                m_shipBaselineRect.size.width, m_shipBaselineRect.size.height),
                 prefix + " frame rectangle is unchanged");
         }
         g_report.check(m_shipSprite && m_shipSprite->getParent() == this,
@@ -1237,9 +1193,8 @@ private:
         g_report.check(staleSprite->getParent() == nullptr,
             "stale batch regression child is detached from destroyed batch");
 
-        atr::sprite_refresh::refresh();
-        atr::sprite_refresh::applyAtlas(m_texture);
-        g_report.check(true, "stale batch regression applyAtlas survives destroyed batch");
+        refreshSpritesOf(m_texture);
+        g_report.check(true, "stale batch regression refresh survives destroyed batch");
 
         // Clearing the stale association must be safe before the sprite is
         // attached to a fresh batch. This also proves the refresh did not
@@ -1263,7 +1218,7 @@ private:
         replacementBatch->release();
         staleSprite->release();
         staleFrame->release();
-        atr::sprite_refresh::refresh();
+        refreshSpritesOf(m_texture);
         g_report.check(sceneAndSpriteStatePreserved(),
             std::string(stage) + " leaves unrelated scene state intact");
     }
@@ -1316,28 +1271,26 @@ private:
         // Do not call any Cocos method that dereferences the atlas while it is
         // detached. These are the production refresh paths which must simply
         // skip the damaged batch instead of calling its virtual getTexture().
-        atr::sprite_refresh::applyAtlas(m_texture);
-        atr::sprite_refresh::captureTexture(missingSprite, m_texture, true);
-        atr::sprite_refresh::changeTexture(m_texture);
+        refreshSpritesOf(m_texture);
         g_report.check(missingBatch->m_pobTextureAtlas == nullptr,
             "missing-atlas batch remains detached after refresh paths");
         g_report.check(true,
-            "missing-atlas batch refresh and changeTexture survive null atlas");
+            "missing-atlas batch refresh survives null atlas");
 
         missingBatch->m_pobTextureAtlas = savedAtlas;
         savedAtlas->release();
-        atr::sprite_refresh::applyAtlas(m_texture);
+        refreshSpritesOf(m_texture);
         missingBatch->removeChild(missingSprite, true);
         missingBatch->removeFromParentAndCleanup(true);
         missingBatch->release();
         missingSprite->release();
-        atr::sprite_refresh::refresh();
+        refreshSpritesOf(m_texture);
         g_report.check(sceneAndSpriteStatePreserved(),
             std::string(stage) + " leaves unrelated scene state intact");
     }
 
     bool setup() {
-        m_root = std::filesystem::absolute(dirs::getResourcesDir()) / kTestRootName;
+        m_root = std::filesystem::absolute(std::filesystem::path(dirs::getResourcesDir().native())) / kTestRootName;
         m_primaryPath = m_root / "primary.png";
         m_qualityPath = m_root / "primary-hd.png";
         m_atlasPath = m_root / "runtime-atlas.png";
@@ -1536,7 +1489,7 @@ private:
         // alias behavior is checked after the first live atlas reload.
         verifyAtlasState(m_initialAtlas, "baseline", true, false, false);
         verifySceneAndBindings("baseline");
-        verifyWeakRefRetargetRegression();
+        verifyReleasedObjectsAreForgotten();
 
         return true;
     }
@@ -1601,13 +1554,11 @@ private:
                 auto const& diagnostics = atr::diagnostics::counters();
                 g_report.check(diagnostics.ticks > 0,
                     "idle diagnostics capture live reload ticks");
-                g_report.check(diagnostics.discoveries == 0,
-                    "settled idle interval does not rediscover resources");
-                g_report.note(fmt::format(
-                    "idle diagnostics after settled measurement: ticks={}, discoveries={}, "
+                g_report.check(diagnostics.imageRequests == 0 && diagnostics.atlasCommits == 0,
+                    "settled idle interval does not reload anything");
+                g_report.note(fmt::format("idle diagnostics after settled measurement: ticks={}, "
                     "tick-total-ms={:.3f}, tick-max-ms={:.3f}",
-                    diagnostics.ticks, diagnostics.discoveries,
-                    diagnostics.tickTotalMs, diagnostics.tickMaxMs));
+                    diagnostics.ticks, diagnostics.tickTotalMs, diagnostics.tickMaxMs));
             }
             atr::diagnostics::resetCounters();
             // The sprite/animation can retain its frame after native cache
@@ -1920,6 +1871,7 @@ private:
     CCSprite* m_shipSprite = nullptr;
     GJGarageLayer* m_garage = nullptr;
     CCPoint m_shipBaselineSpriteOffset{};
+    CCRect m_shipBaselineRect{};
 
     Color m_baselineColor{};
     Color m_editOneColor{};
