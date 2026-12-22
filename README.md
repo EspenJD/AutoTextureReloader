@@ -17,8 +17,6 @@
   <img src="docs/images/demo.gif" width="880" alt="A ship is drawn on in Paint.NET and saved, and the ship in the running game's icon kit changes at once. Then an offset is edited in the sheet's PLIST, and part of the ship moves.">
 </p>
 
-<p align="center"><sub>In real time, recorded with version 1.2.1. Version 1.3.0 is several times faster.</sub></p>
-
 ## Why
 
 Making a texture pack usually means: edit, save, reload the textures or restart the game, walk back to the menu you were in, look, repeat.
