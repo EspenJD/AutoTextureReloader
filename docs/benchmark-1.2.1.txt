@@ -1,0 +1,56 @@
+PASS benchmark uses isolated game and save directories
+NOTE menu reached after 4653 ms, private memory 406 MiB
+NOTE fixture GJ_GameSheet03-uhd: 4096x4096, 571 frames
+PASS prepared the large image fixture
+NOTE fixture PixelSheet_01-uhd: 4044x2070, 3444 frames
+PASS prepared the dense atlas fixture
+NOTE renderer NVIDIA GeForce RTX 4080 SUPER/PCIe/SSE2 / 4.6.0 NVIDIA 621.01
+IDLE empty scene: ticks=961, average-us=0.627, median-us=0.800, max-us=1.9
+EDIT 4096x4096 image, small repaint: latency-ms=605.4, worst-tick-ms=5.049, worst-frame-ms=9.20, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 4096x4096 image, small repaint: latency-ms=588.7, worst-tick-ms=4.679, worst-frame-ms=8.85, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 4096x4096 image, small repaint: latency-ms=597.2, worst-tick-ms=5.201, worst-frame-ms=9.38, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 4096x4096 image, small repaint: latency-ms=601.6, worst-tick-ms=5.390, worst-frame-ms=9.54, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 4096x4096 image, small repaint: latency-ms=614.0, worst-tick-ms=5.284, worst-frame-ms=9.45, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 4096x4096 image, small repaint: latency-ms=601.7, worst-tick-ms=5.528, worst-frame-ms=9.70, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 4096x4096 image, full repaint: latency-ms=592.7, worst-tick-ms=4.788, worst-frame-ms=8.96, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 4096x4096 image, full repaint: latency-ms=597.3, worst-tick-ms=5.168, worst-frame-ms=9.34, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 4096x4096 image, full repaint: latency-ms=601.8, worst-tick-ms=5.446, worst-frame-ms=9.63, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 4096x4096 image, full repaint: latency-ms=614.3, worst-tick-ms=5.565, worst-frame-ms=9.73, median-frame-ms=4.17, uploads=1, commits=0
+EDIT 571 frames, one offset: latency-ms=445.3, worst-tick-ms=11.570, worst-frame-ms=15.73, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 571 frames, one offset: latency-ms=444.7, worst-tick-ms=10.945, worst-frame-ms=15.12, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 571 frames, one offset: latency-ms=444.6, worst-tick-ms=10.883, worst-frame-ms=15.05, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 571 frames, one offset: latency-ms=452.9, worst-tick-ms=10.859, worst-frame-ms=15.03, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, one offset: latency-ms=511.0, worst-tick-ms=72.978, worst-frame-ms=77.16, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, one offset: latency-ms=519.7, worst-tick-ms=77.484, worst-frame-ms=81.65, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, one offset: latency-ms=518.5, worst-tick-ms=76.199, worst-frame-ms=80.38, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, one offset: latency-ms=511.6, worst-tick-ms=73.541, worst-frame-ms=77.72, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, all offsets: latency-ms=508.9, worst-tick-ms=74.763, worst-frame-ms=78.95, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, all offsets: latency-ms=525.5, worst-tick-ms=91.235, worst-frame-ms=95.42, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, all offsets: latency-ms=498.7, worst-tick-ms=68.674, worst-frame-ms=72.86, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, all offsets: latency-ms=513.4, worst-tick-ms=70.699, worst-frame-ms=74.87, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, image and all offsets: latency-ms=577.5, worst-tick-ms=72.419, worst-frame-ms=76.59, median-frame-ms=4.17, uploads=1, commits=1
+EDIT 3444 frames, image and all offsets: latency-ms=603.5, worst-tick-ms=86.136, worst-frame-ms=90.30, median-frame-ms=4.17, uploads=1, commits=1
+EDIT 3444 frames, image and all offsets: latency-ms=579.4, worst-tick-ms=69.903, worst-frame-ms=74.08, median-frame-ms=4.17, uploads=1, commits=1
+EDIT 3444 frames, image and all offsets: latency-ms=580.7, worst-tick-ms=75.574, worst-frame-ms=79.72, median-frame-ms=4.17, uploads=1, commits=1
+EDIT 3444 frames, resized image: latency-ms=516.3, worst-tick-ms=44.582, worst-frame-ms=48.75, median-frame-ms=4.17, uploads=1, commits=1
+EDIT 3444 frames, resized image: latency-ms=524.8, worst-tick-ms=44.683, worst-frame-ms=48.84, median-frame-ms=4.17, uploads=1, commits=1
+NOTE private memory after all edits 580 MiB
+HOOK on  create sprite by frame name: ns-per-op=1496.1 (best 1267.8)
+HOOK on  destroy sprite: ns-per-op=1.0 (best 1.0)
+HOOK on  setDisplayFrame: ns-per-op=198.2 (best 195.2)
+HOOK on  setTextureRect (1 argument): ns-per-op=53.7 (best 51.8)
+HOOK on  spriteFrameByName: ns-per-op=98.5 (best 95.7)
+HOOK on  load icon sheet: ns-per-op=1393070.0 (best 1357300.0)
+HOOK off create sprite by frame name: ns-per-op=318.2 (best 309.5)
+HOOK off destroy sprite: ns-per-op=29.8 (best 29.2)
+HOOK off setDisplayFrame: ns-per-op=20.4 (best 20.3)
+HOOK off setTextureRect (1 argument): ns-per-op=17.7 (best 17.6)
+HOOK off spriteFrameByName: ns-per-op=96.2 (best 95.0)
+HOOK off load icon sheet: ns-per-op=1316985.0 (best 1290845.0)
+IDLE 20000 more sprites: ticks=961, average-us=27.713, median-us=27.000, max-us=53.9
+EDIT 3444 frames, all offsets, 24000 sprites: latency-ms=516.6, worst-tick-ms=86.662, worst-frame-ms=90.82, median-frame-ms=4.17, uploads=0, commits=1
+EDIT 3444 frames, all offsets, 24000 sprites: latency-ms=525.8, worst-tick-ms=87.616, worst-frame-ms=91.78, median-frame-ms=4.17, uploads=0, commits=1
+RELEASE 20000 sprites: main-thread-ms=0.062, still-alive=20000
+RELEASE drained: after-ms=5854.1, still-alive=0
+NOTE private memory 11 s after the last edit 589 MiB
+RESULT PASS

@@ -5,12 +5,12 @@ PASS created gameplay performance probe
 PASS created and cached the 4x4 defer fixture before settle
 PASS official level entered a native PlayLayer
 PASS captured native PlayLayer frame samples
-PASS no resource discovery runs during settled gameplay without file changes
+PASS nothing is reloaded during settled gameplay without file changes
 PASS no texture uploads during settled gameplay without file changes
 PASS captured live reload service ticks during gameplay
-NOTE native gameplay frame interval ms: samples=893, p50=5.554, p95=5.762, p99=6.009, max=36.340
-NOTE live reload tick timing ms: ticks=893, average=0.004, max=0.046, discoveries=0, image-uploads=0
-NOTE defer-while-playing enabled; waiting for the service setting poll
+NOTE native gameplay frame interval ms: samples=72, p50=63.715, p95=77.642, p99=82.138, max=92.479
+NOTE live reload tick timing ms: ticks=72, average=0.00010, max=0.00010, image-uploads=0
+NOTE defer-while-playing enabled; it must apply at once
 PASS defer regression still has a native PlayLayer
 PASS defer regression starts while the native PlayLayer is unpaused
 PASS wrote green PNG while native gameplay was active
