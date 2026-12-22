@@ -1,0 +1,111 @@
+#pragma once
+
+#include "FrameTable.hpp"
+#include "PointerMap.hpp"
+
+#include <Geode/Geode.hpp>
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace atr {
+
+/** A texture whose storage was replaced by one with other dimensions. */
+struct ResizedTexture {
+    cocos2d::CCTexture2D* texture = nullptr;
+    // In points, like sprite rects.
+    cocos2d::CCSize oldSize;
+};
+
+/**
+ * Knows every live sprite and which sheet frame it was last given, so that an
+ * edit reaches sprites which copied their frame's geometry.
+ *
+ * The hooks only maintain a small record per sprite. How a sprite is really
+ * using its texture is worked out from the sprite itself when an edit arrives:
+ * a sprite whose rect was changed after its frame was set is left alone.
+ *
+ * Sprites are never retained; the node destructor hook removes them.
+ */
+class SpriteTracker final {
+public:
+    static SpriteTracker& get();
+
+    // Called by the hooks, for every sprite in the game.
+
+    void spriteCreated(cocos2d::CCSprite* sprite);
+    void frameShown(cocos2d::CCSprite* sprite, cocos2d::CCSpriteFrame* frame);
+    /** Remember that a frame was just requested through an alternative name. */
+    void frameLookedUp(char const* name, cocos2d::CCSpriteFrame* frame);
+    void batchCreated(cocos2d::CCSpriteBatchNode* batch);
+    void nodeDestroyed(cocos2d::CCNode* node);
+    /**
+     * Prepare a batched sprite for a frame from another texture. An edit can
+     * move a sheet to a new image, after which animations bring frames whose
+     * texture differs from the batch. Returns whether the sprite may show it.
+     */
+    bool prepareBatch(cocos2d::CCSprite* sprite, cocos2d::CCSpriteFrame* frame);
+
+    // Called after an edit.
+
+    /** Bring sprites up to date with changed frames and resized textures. */
+    void refresh(std::span<FrameChange const> changes, std::span<ResizedTexture const> resized);
+
+    std::size_t spriteCount() const { return m_sprites.size(); }
+    bool isTracked(cocos2d::CCSprite* sprite) { return m_sprites.contains(sprite); }
+
+private:
+    enum Flag : std::uint32_t {
+        // The frame was removed and the sprite emptied.
+        Blank = 1,
+        // The frame changed but the sprite could not follow yet.
+        Outdated = 2,
+    };
+    struct Record {
+        FrameId frame = 0;
+        std::uint32_t flags = 0;
+    };
+    struct Update {
+        cocos2d::CCSprite* sprite = nullptr;
+        // Index + 1 of the frame change, or zero to only recompute the rect.
+        std::uint32_t change = 0;
+        ResizedTexture const* resized = nullptr;
+    };
+
+    bool onMainThread() const { return GetCurrentThreadId() == m_mainThread; }
+    void forget(void const* node);
+    void forgetLateDeaths();
+    cocos2d::CCSpriteBatchNode* liveBatch(cocos2d::CCSprite* sprite);
+    static bool shows(cocos2d::CCSprite* sprite, Record const& record, FrameLook const& look);
+    bool moveBatch(cocos2d::CCSpriteBatchNode* batch, cocos2d::CCTexture2D* texture,
+        cocos2d::CCSprite* trigger, std::span<FrameChange const> changes);
+    void showFrame(Update const& update, FrameChange const& change, std::span<FrameChange const> changes);
+    static void recomputeRect(cocos2d::CCSprite* sprite);
+    static void fillTexture(cocos2d::CCSprite* sprite, cocos2d::CCSize oldSize);
+    void setFlags(cocos2d::CCSprite* sprite, std::uint32_t flags);
+
+    DWORD const m_mainThread = GetCurrentThreadId();
+    PointerMap<Record> m_sprites;
+    PointerMap<bool> m_batches;
+    // The alias used for the most recent frame lookup.
+    FrameId m_alias = 0;
+    cocos2d::CCSpriteFrame* m_aliasFrame = nullptr;
+    unsigned m_aliasTime = 0;
+    // The sprite which refresh() is updating; its record must not change.
+    cocos2d::CCSprite* m_refreshing = nullptr;
+    // Per frame id, index + 1 into the changes being applied.
+    std::vector<std::uint32_t> m_decisions;
+    std::vector<Update> m_updates;
+    std::vector<cocos2d::CCSpriteBatchNode*> m_blockedBatches;
+
+    // Nodes destroyed by other threads, which Cocos does not really allow.
+    std::mutex m_lateMutex;
+    std::vector<void const*> m_lateDeaths;
+    std::atomic_bool m_hasLateDeaths = false;
+};
+
+}

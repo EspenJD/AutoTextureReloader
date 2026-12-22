@@ -1,0 +1,274 @@
+#include "SpriteTracker.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+using namespace cocos2d;
+
+namespace atr {
+namespace {
+
+bool same(float a, float b) { return std::fabs(a - b) <= .0001f; }
+bool same(CCSize const& a, CCSize const& b) { return same(a.width, b.width) && same(a.height, b.height); }
+bool same(CCRect const& a, CCRect const& b) {
+    return same(a.origin.x, b.origin.x) && same(a.origin.y, b.origin.y) && same(a.size, b.size);
+}
+bool isEmpty(CCSize const& size) { return size.width <= 0 || size.height <= 0; }
+
+/** A batched sprite's own texture must equal its batch's; Cocos does not update it. */
+void assignTexture(CCSprite* sprite, CCTexture2D* texture) {
+    if (sprite->m_pobTexture == texture) return;
+    texture->retain();
+    auto const old = std::exchange(sprite->m_pobTexture, texture);
+    if (old) old->release();
+}
+
+} // namespace
+
+SpriteTracker& SpriteTracker::get() {
+    // Never destroyed: hooks can still run while the process shuts down.
+    static auto& instance = *new SpriteTracker;
+    return instance;
+}
+
+void SpriteTracker::spriteCreated(CCSprite* sprite) {
+    if (!onMainThread()) return;
+    forgetLateDeaths();
+    auto const [record, added] = m_sprites.insert(static_cast<CCNode*>(sprite));
+    if (added) return;
+    FrameTable::get().unuse(record->frame);
+    *record = {};
+}
+
+void SpriteTracker::frameShown(CCSprite* sprite, CCSpriteFrame* frame) {
+    if (sprite == m_refreshing || !onMainThread()) return;
+    forgetLateDeaths();
+    auto& frames = FrameTable::get();
+    auto id = frames.idOf(frame);
+    auto const alias = std::exchange(m_alias, 0);
+    if (alias && frame == m_aliasFrame && frames.frame(alias) == frame
+        && m_aliasTime == CCDirector::sharedDirector()->getTotalFrames()) id = alias;
+    auto const record = m_sprites.insert(static_cast<CCNode*>(sprite)).first;
+    if (record->frame != id) {
+        frames.use(id);
+        frames.unuse(std::exchange(record->frame, id));
+    }
+    record->flags = 0;
+    frames.unuse(alias);
+}
+
+void SpriteTracker::frameLookedUp(char const* name, CCSpriteFrame* frame) {
+    if (!onMainThread()) return;
+    auto& frames = FrameTable::get();
+    auto const alias = frame ? frames.aliasId(name) : 0;
+    frames.use(alias);
+    frames.unuse(std::exchange(m_alias, alias));
+    m_aliasFrame = frame;
+    m_aliasTime = CCDirector::sharedDirector()->getTotalFrames();
+}
+
+void SpriteTracker::batchCreated(CCSpriteBatchNode* batch) {
+    if (!onMainThread()) return;
+    forgetLateDeaths();
+    m_batches.insert(static_cast<CCNode*>(batch));
+}
+
+void SpriteTracker::forget(void const* node) {
+    if (!m_sprites.erase(node, [](Record const& record) { FrameTable::get().unuse(record.frame); }))
+        m_batches.erase(node);
+}
+
+void SpriteTracker::nodeDestroyed(CCNode* node) {
+    if (onMainThread()) return forget(node);
+    std::lock_guard lock(m_lateMutex);
+    m_lateDeaths.push_back(node);
+    m_hasLateDeaths.store(true, std::memory_order_release);
+}
+
+void SpriteTracker::forgetLateDeaths() {
+    if (!m_hasLateDeaths.load(std::memory_order_acquire)) return;
+    std::lock_guard lock(m_lateMutex);
+    // Every function which adds a node comes here first, so an address cannot
+    // have been reused yet.
+    for (auto const node : m_lateDeaths) forget(node);
+    m_lateDeaths.clear();
+    m_hasLateDeaths.store(false, std::memory_order_relaxed);
+}
+
+/** The batch drawing a sprite, or null if it is gone or being torn down. */
+CCSpriteBatchNode* SpriteTracker::liveBatch(CCSprite* sprite) {
+    // Cocos leaves a dangling pointer in sprites which outlive their batch, so
+    // it may only be followed after finding it among the live ones.
+    forgetLateDeaths();
+    auto const batch = sprite->m_pobBatchNode;
+    if (!batch || !m_batches.contains(static_cast<CCNode*>(batch))) return nullptr;
+    // A new batch can reuse the address, but not together with its atlas.
+    auto const atlas = batch->m_pobTextureAtlas;
+    return atlas && atlas == sprite->m_pobTextureAtlas ? batch : nullptr;
+}
+
+/** Whether a sprite still displays the frame it was given. */
+bool SpriteTracker::shows(CCSprite* sprite, Record const& record, FrameLook const& look) {
+    if (record.flags & Blank) return isEmpty(sprite->m_obRect.size);
+    if (record.flags & Outdated) return true;
+    return sprite->m_pobTexture == look.texture && sprite->m_bRectRotated == look.rotated
+        && same(sprite->m_obRect, look.rect);
+}
+
+void SpriteTracker::setFlags(CCSprite* sprite, std::uint32_t flags) {
+    if (auto const record = m_sprites.find(static_cast<CCNode*>(sprite))) record->flags = flags;
+}
+
+void SpriteTracker::refresh(std::span<FrameChange const> changes, std::span<ResizedTexture const> resized) {
+    if (changes.empty() && resized.empty()) return;
+    forgetLateDeaths();
+    auto& frames = FrameTable::get();
+    m_decisions.assign(frames.idLimit(), 0);
+    for (std::size_t i = 0; i < changes.size(); ++i)
+        m_decisions[changes[i].id] = static_cast<std::uint32_t>(i + 1);
+
+    m_updates.clear();
+    m_blockedBatches.clear();
+    m_sprites.forEach([&](void const* key, Record const& record) {
+        auto const change = m_decisions[record.frame];
+        if (!change && resized.empty()) return;
+        auto const sprite = static_cast<CCSprite*>(static_cast<CCNode*>(const_cast<void*>(key)));
+        ResizedTexture const* storage = nullptr;
+        for (auto const& candidate : resized)
+            if (candidate.texture == sprite->m_pobTexture) storage = &candidate;
+        if (change && shows(sprite, record, changes[change - 1].before)) m_updates.push_back({sprite, change, storage});
+        else if (storage) m_updates.push_back({sprite, 0, storage});
+    });
+
+    // Setters are virtual and can run arbitrary game or mod code, which may
+    // throw, or release or change sprites that are still waiting for their turn.
+    struct Finish {
+        SpriteTracker& tracker;
+        ~Finish() {
+            tracker.m_refreshing = nullptr;
+            for (auto const& update : tracker.m_updates) update.sprite->release();
+            tracker.m_updates.clear();
+        }
+    };
+    for (auto const& update : m_updates) update.sprite->retain();
+    Finish const finish{*this};
+    for (auto const& update : m_updates) {
+        auto const sprite = update.sprite;
+        m_refreshing = sprite;
+        if (update.change) {
+            showFrame(update, changes[update.change - 1], changes);
+        } else if (sprite->m_pobTexture != update.resized->texture) {
+            continue;
+        } else if (!sprite->m_pobBatchNode || liveBatch(sprite)) {
+            auto const record = m_sprites.find(static_cast<CCNode*>(sprite));
+            auto const showsFrame = record && record->frame
+                && shows(sprite, *record, FrameLook::of(frames.frame(record->frame)));
+            auto const& rect = sprite->m_obRect;
+            if (!showsFrame && !sprite->m_bRectRotated && same(rect.origin.x, 0) && same(rect.origin.y, 0)
+                && same(rect.size, update.resized->oldSize)) fillTexture(sprite, update.resized->oldSize);
+            else recomputeRect(sprite);
+        }
+    }
+}
+
+void SpriteTracker::showFrame(Update const& update, FrameChange const& change, std::span<FrameChange const> changes) {
+    auto const sprite = update.sprite;
+    auto const record = m_sprites.find(static_cast<CCNode*>(sprite));
+    if (!record || record->frame != change.id) return;
+    auto const batch = liveBatch(sprite);
+    if (sprite->m_pobBatchNode && !batch) {
+        record->flags = Outdated;
+        return;
+    }
+    // Game code sometimes resizes a sprite's content after creating it.
+    auto const size = sprite->m_obContentSize;
+    auto const customSize = !record->flags && !same(size, change.before.size);
+    auto const frame = change.now;
+    auto const texture = frame ? frame->m_pobTexture : nullptr;
+    if (!texture || isEmpty(frame->m_obRect.size)) {
+        // Keep the texture: Cocos would replace a missing one with a white square.
+        sprite->setTextureRect(CCRect(), false, CCSize());
+        setFlags(sprite, Blank);
+        return;
+    }
+    if (batch && batch->m_pobTextureAtlas->getTexture() != texture
+        && !moveBatch(batch, texture, sprite, changes)) {
+        setFlags(sprite, Outdated);
+        return;
+    }
+    if (batch) assignTexture(sprite, texture);
+    sprite->setDisplayFrame(frame);
+    if (customSize) sprite->setContentSize(size);
+    setFlags(sprite, 0);
+}
+
+/** Recalculate texture coordinates after a resize, without changing the sprite's shape. */
+void SpriteTracker::recomputeRect(CCSprite* sprite) {
+    // setTextureRect derives the drawing offset from the untrimmed size. Work
+    // out the size which gives the current offset instead of assuming that it
+    // is the content size, which the game may have changed.
+    auto const rect = sprite->m_obRect;
+    auto const content = sprite->m_obContentSize;
+    auto shift = sprite->m_obUnflippedOffsetPositionFromCenter;
+    if (sprite->m_bFlipX) shift.x = -shift.x;
+    if (sprite->m_bFlipY) shift.y = -shift.y;
+    auto const& offset = sprite->m_obOffsetPosition;
+    CCSize const untrimmed(
+        (offset.x - shift.x) * 2 + rect.size.width, (offset.y - shift.y) * 2 + rect.size.height);
+    sprite->setTextureRect(rect, sprite->m_bRectRotated, untrimmed);
+    if (!same(content, untrimmed)) sprite->setContentSize(content);
+}
+
+/** Make a sprite which showed its whole texture do so again. */
+void SpriteTracker::fillTexture(CCSprite* sprite, CCSize oldSize) {
+    auto const content = sprite->m_obContentSize;
+    auto const size = sprite->m_pobTexture->getContentSize();
+    sprite->setTextureRect(CCRect(0, 0, size.width, size.height), false, size);
+    if (!same(content, oldSize)) sprite->setContentSize(content);
+}
+
+bool SpriteTracker::prepareBatch(CCSprite* sprite, CCSpriteFrame* frame) {
+    // Unless an edit caused it, a mismatch is none of our business.
+    auto const texture = frame->m_pobTexture;
+    if (!texture || texture == sprite->m_pobTexture || !FrameTable::get().hasChangedImage() || !onMainThread()) return true;
+    auto const batch = liveBatch(sprite);
+    if (!batch) return true;
+    if (batch->m_pobTextureAtlas->getTexture() != texture) {
+        m_blockedBatches.clear();
+        if (!moveBatch(batch, texture, sprite, {})) return false;
+    }
+    assignTexture(sprite, texture);
+    return true;
+}
+
+/** Give a batch another texture, if all of its sprites are going to use that one. */
+bool SpriteTracker::moveBatch(CCSpriteBatchNode* batch, CCTexture2D* texture,
+    CCSprite* trigger, std::span<FrameChange const> changes) {
+    if (std::ranges::find(m_blockedBatches, batch) != m_blockedBatches.end()) return false;
+    auto const descendants = batch->getDescendants();
+    auto const count = descendants ? descendants->count() : 0;
+    for (unsigned i = 0; i < count; ++i) {
+        auto const sprite = static_cast<CCSprite*>(static_cast<CCNode*>(descendants->objectAtIndex(i)));
+        auto const record = m_sprites.find(static_cast<CCNode*>(sprite));
+        if (sprite == trigger || (record && isEmpty(sprite->m_obRect.size))) continue;
+        auto planned = record ? sprite->m_pobTexture : nullptr;
+        if (auto const change = record && !changes.empty() && record->frame < m_decisions.size()
+                ? m_decisions[record->frame] : 0;
+            change && shows(sprite, *record, changes[change - 1].before)) {
+            auto const frame = changes[change - 1].now;
+            planned = frame && !isEmpty(frame->m_obRect.size) ? frame->m_pobTexture : texture;
+        }
+        if (planned == texture) continue;
+        geode::log::warn("A sprite batch mixes sprites from the old and new image of an edited sheet; "
+            "it keeps showing the old image until it is created again");
+        m_blockedBatches.push_back(batch);
+        return false;
+    }
+    batch->setTexture(texture);
+    for (unsigned i = 0; descendants && i < descendants->count(); ++i)
+        assignTexture(static_cast<CCSprite*>(static_cast<CCNode*>(descendants->objectAtIndex(i))), texture);
+    return true;
+}
+
+}
