@@ -1,6 +1,8 @@
 #include "FrameTable.hpp"
 
+#include "ExtraHigh.hpp"
 #include "Paths.hpp"
+#include "SpriteTracker.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +34,13 @@ std::string_view cachedAlias(CCSpriteFrameCache* cache, std::string_view name) {
 std::string stringIn(CCDictionary* dictionary, char const* key) {
     auto const value = dictionary ? geode::cast::typeinfo_cast<CCString*>(dictionary->objectForKey(key)) : nullptr;
     return value ? value->getCString() : "";
+}
+
+/** What the game's frames contain for a plist whose image has another scale. */
+FrameGeometry scaled(FrameGeometry geometry, float scale) {
+    if (scale != 1) for (auto const value : {&geometry.x, &geometry.y, &geometry.width, &geometry.height,
+        &geometry.offsetX, &geometry.offsetY, &geometry.sourceWidth, &geometry.sourceHeight}) *value /= scale;
+    return geometry;
 }
 
 bool matches(CCSpriteFrame* frame, FrameGeometry const& geometry, CCTexture2D* texture) {
@@ -79,52 +88,68 @@ FrameId FrameTable::findName(std::string_view name) const {
     return found == m_names.end() ? 0 : found->second;
 }
 
-FrameId FrameTable::slotFor(std::string_view name) {
-    auto const [entry, added] = m_names.try_emplace(std::string(name), 0);
-    if (!added) return entry->second;
+FrameId FrameTable::takeSlot() {
     if (m_free.empty()) {
         m_free.push_back(static_cast<FrameId>(m_slots.size()));
         m_slots.emplace_back();
     }
-    entry->second = m_free.back();
+    auto const id = m_free.back();
     m_free.pop_back();
-    m_slots[entry->second].name = &entry->first;
+    m_slots[id].taken = true;
+    return id;
+}
+
+/** The slot of a name. A frame that already has one without a name brings it along. */
+FrameId FrameTable::slotFor(std::string_view name, CCSpriteFrame* frame) {
+    auto const known = frame ? idOf(frame) : 0;
+    auto const nameless = known && !m_slots[known].name ? known : 0;
+    auto const [entry, added] = m_names.try_emplace(std::string(name), 0);
+    if (added) {
+        entry->second = nameless ? nameless : takeSlot();
+        m_slots[entry->second].name = &entry->first;
+    } else if (nameless) {
+        // Something still uses the slot of an older frame with this name.
+        SpriteTracker::get().replace(nameless, entry->second);
+    }
     return entry->second;
 }
 
 void FrameTable::freeIfUnused(FrameId id) {
     auto& slot = m_slots[id];
-    if (!slot.name || slot.uses || slot.owner || slot.frame) return;
-    m_names.erase(m_names.find(*slot.name));
+    if (!slot.taken || slot.uses || slot.owner || slot.frame) return;
+    if (slot.name) m_names.erase(m_names.find(*slot.name));
     slot = {};
     m_free.push_back(id);
 }
 
 void FrameTable::bind(FrameId id, CCSpriteFrame* frame) {
-    if (auto const known = m_objects.find(frame)) {
-        if (*known == id) return;
-        forgetFrame(frame);
-    }
+    // This also catches up with other threads. One of them can have deleted
+    // the previous object at this address.
+    auto const known = idOf(frame);
+    if (known == id) return;
+    if (known) forgetFrame(frame);
     *m_objects.insert(frame).first = id;
     auto& slot = m_slots[id];
     if (slot.frame) slot.older.push_back(slot.frame);
     slot.frame = frame;
+    slot.last.reset();
 }
 
 void FrameTable::frameDeleted(CCSpriteFrame* frame) {
     if (GetCurrentThreadId() == m_mainThread) return forgetFrame(frame);
     std::lock_guard lock(m_lateMutex);
-    m_lateDeaths.push_back(frame);
+    m_lateDeaths.emplace_back(frame, FrameLook::of(frame));
     m_hasLateDeaths.store(true, std::memory_order_release);
 }
 
 void FrameTable::forgetLateDeaths() {
     std::lock_guard lock(m_lateMutex);
     m_hasLateDeaths.store(false, std::memory_order_relaxed);
-    for (auto const frame : std::exchange(m_lateDeaths, {})) forgetFrame(frame);
+    for (auto const& [frame, look] : std::exchange(m_lateDeaths, {})) forgetFrame(frame, &look);
 }
 
-void FrameTable::forgetFrame(CCSpriteFrame* frame) {
+/** Without a look given, the object must still be readable. */
+void FrameTable::forgetFrame(CCSpriteFrame* frame, FrameLook const* look) {
     FrameId id = 0;
     if (!m_objects.erase(frame, [&id](FrameId value) { id = value; })) return;
     auto& slot = m_slots[id];
@@ -134,22 +159,21 @@ void FrameTable::forgetFrame(CCSpriteFrame* frame) {
         slot.frame = slot.older.back();
         slot.older.pop_back();
     } else {
+        // Sprites do not keep their frame alive.
+        if (slot.uses) slot.last = std::make_unique<FrameLook>(look ? *look : FrameLook::of(frame));
         slot.frame = nullptr;
+        if (slot.owner) slot.owner->incomplete = true;
         m_framesDied = true;
         freeIfUnused(id);
     }
 }
 
-void FrameTable::aliasAdded() {
-    if (!std::exchange(m_hasAliases, true) && m_onFirstAlias) m_onFirstAlias();
-}
-
-void FrameTable::setAlias(FrameId id, FrameId target) {
+void FrameTable::setAlias(FrameId id, FrameId target, bool loading) {
     use(target);
     clearAlias(id);
     m_slots[id].alias = true;
     m_slots[id].target = target;
-    aliasAdded();
+    if (!std::exchange(m_hasAliases, true) && m_onFirstAlias) m_onFirstAlias(loading);
 }
 
 void FrameTable::clearAlias(FrameId id) {
@@ -165,6 +189,11 @@ FrameId FrameTable::aliasId(char const* name) {
 CCSpriteFrame* FrameTable::frame(FrameId id) const {
     auto const& slot = m_slots[id];
     return slot.alias ? m_slots[slot.target].frame : slot.frame;
+}
+
+FrameLook FrameTable::look(FrameId id) const {
+    auto const& slot = m_slots[m_slots[id].alias ? m_slots[id].target : id];
+    return slot.frame ? FrameLook::of(slot.frame) : slot.last ? *slot.last : FrameLook{};
 }
 
 Atlas* FrameTable::find(FileKey const& key) {
@@ -188,7 +217,8 @@ CCSize FrameTable::extentOf(Atlas const& atlas) const {
         extent.width = std::max(extent.width, rect.origin.x + (rotated ? rect.size.height : rect.size.width));
         extent.height = std::max(extent.height, rect.origin.y + (rotated ? rect.size.width : rect.size.height));
     }
-    return extent;
+    auto const scale = imageScale(textureOf(atlas));
+    return {extent.width * scale, extent.height * scale};
 }
 
 /** Let go of all names which a sheet defines, before it is removed. */
@@ -215,13 +245,22 @@ void FrameTable::removeUnloaded() {
             ++entry;
             continue;
         }
+        // Cocos only removes the frames. An alias left behind would look as
+        // if it belonged to somebody else when the sheet is loaded again.
+        auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+        for (auto const id : atlas.aliases) {
+            auto const& name = *m_slots[id].name;
+            if (cachedAlias(cache, name) == *m_slots[m_slots[id].target].name)
+                cache->m_pSpriteFramesAliases->removeObjectForKey(name);
+        }
         disown(atlas);
         entry = m_atlases.erase(entry);
     }
 }
 
 /** Record that the frame cache now has this sheet's frame under a name. */
-void FrameTable::claim(Atlas& atlas, FrameId id, CCSpriteFrame* frame, std::vector<Atlas*>& losers) {
+void FrameTable::claim(Atlas& atlas, std::string_view name, CCSpriteFrame* frame, std::vector<Atlas*>& losers) {
+    auto const id = slotFor(name, frame);
     auto& slot = m_slots[id];
     if (slot.alias) {
         // Cocos looks for a frame first, so the alias no longer has an effect.
@@ -242,6 +281,16 @@ void FrameTable::claim(Atlas& atlas, FrameId id, CCSpriteFrame* frame, std::vect
     slot.owner = &atlas;
     atlas.frames.push_back(id);
     bind(id, frame);
+}
+
+/** Update sheets which have lost names to another one. */
+void FrameTable::removeFrom(std::vector<Atlas*> const& losers) {
+    for (auto const other : losers) {
+        std::erase_if(other->frames, [&](FrameId id) { return m_slots[id].owner != other; });
+        if (!other->frames.empty()) continue;
+        disown(*other);
+        m_atlases.erase(FileKey(other->key));
+    }
 }
 
 void FrameTable::capture(CCDictionary* dictionary, CCTexture2D* texture, char const* plist) {
@@ -274,46 +323,84 @@ void FrameTable::capture(CCDictionary* dictionary, CCTexture2D* texture, char co
         // Cocos keeps the first frame loaded under a name, so it can belong to
         // a different sheet.
         if (!frame || frame->m_pobTexture != texture) continue;
-        claim(atlas, slotFor(name), frame, losers);
+        claim(atlas, name, frame, losers);
     }
-    for (auto const other : losers) {
-        std::erase_if(other->frames, [&](FrameId id) { return m_slots[id].owner != other; });
-        if (!other->frames.empty()) continue;
-        disown(*other);
-        m_atlases.erase(FileKey(other->key));
-    }
+    atlas.incomplete = false;
+    removeFrom(losers);
     if (cache->m_pSpriteFramesAliases && cache->m_pSpriteFramesAliases->count()) captureAliases(atlas, frames);
 }
 
 void FrameTable::captureAliases(Atlas& atlas, CCDictionary* frames) {
-    auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
     for (auto element = frames->m_pElements; element; element = static_cast<CCDictElement*>(element->hh.next)) {
-        auto const target = findName(element->getStrKey());
         auto const frame = geode::cast::typeinfo_cast<CCDictionary*>(element->getObject());
-        auto const names = frame && target ? geode::cast::typeinfo_cast<CCArray*>(frame->objectForKey("aliases")) : nullptr;
-        for (unsigned i = 0; names && i < names->count(); ++i) {
-            auto const name = geode::cast::typeinfo_cast<CCString*>(names->objectAtIndex(i));
-            // Cocos looks for a frame first, so an alias cannot replace one.
-            if (!name || cachedAlias(cache, name->getCString()) != element->getStrKey()
-                || cachedFrame(cache, name->getCString())) continue;
-            auto const id = slotFor(name->getCString());
-            if (m_slots[id].owner && m_slots[id].owner != &atlas) continue;
-            if (!m_slots[id].owner) atlas.aliases.push_back(id);
-            m_slots[id].owner = &atlas;
-            setAlias(id, target);
-        }
+        auto const names = frame ? geode::cast::typeinfo_cast<CCArray*>(frame->objectForKey("aliases")) : nullptr;
+        for (unsigned i = 0; names && i < names->count(); ++i)
+            if (auto const name = geode::cast::typeinfo_cast<CCString*>(names->objectAtIndex(i)))
+                captureAlias(atlas, name->getCString(), element->getStrKey(), true);
     }
+}
+
+/** Record an alias if the cache really has it. The game itself never adds any, but some mods do. */
+void FrameTable::captureAlias(Atlas& atlas, std::string_view name, std::string_view targetName, bool loading) {
+    auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+    auto const target = findName(targetName);
+    // Cocos looks for a frame first, so an alias cannot replace one.
+    if (!target || cachedAlias(cache, name) != targetName || cachedFrame(cache, name)) return;
+    auto const id = slotFor(name);
+    if (m_slots[id].owner && m_slots[id].owner != &atlas) return;
+    if (!m_slots[id].owner) atlas.aliases.push_back(id);
+    m_slots[id].owner = &atlas;
+    setAlias(id, target, loading);
+}
+
+bool FrameTable::adopt(std::filesystem::path const& path, FileKey const& key, AtlasDocument const& document,
+    std::function<bool(CCTexture2D*)> const& isOwn) {
+    auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+    if (!cache || !cache->m_pSpriteFrames) return false;
+    auto atlas = find(key);
+    // Nearly always just one texture.
+    std::vector<std::pair<CCTexture2D*, bool>> textures;
+    auto const isOwnTexture = [&](CCTexture2D* texture) {
+        auto known = std::ranges::find(textures, texture, &std::pair<CCTexture2D*, bool>::first);
+        if (known == textures.end()) known = textures.insert(known, {texture, isOwn(texture)});
+        return known->second;
+    };
+    bool found = false;
+    std::vector<Atlas*> losers;
+    for (auto const& wanted : document.frames()) {
+        auto const name = document.name(wanted);
+        auto const frame = cachedFrame(cache, name);
+        // A texture pack can have replaced single frames.
+        if (!frame || !frame->m_pobTexture || m_slots[idOf(frame)].owner || !isOwnTexture(frame->m_pobTexture)) continue;
+        if (!atlas) {
+            atlas = &m_atlases[key];
+            atlas->path = path;
+            atlas->key = key;
+        }
+        claim(*atlas, name, frame, losers);
+        found = true;
+    }
+    if (atlas) atlas->incomplete = false;
+    if (!found) return false;
+    removeFrom(losers);
+    atlas->applied.reset();
+    for (auto const& alias : document.aliases())
+        captureAlias(*atlas, document.name(alias), document.name(document.frames()[alias.frame]), false);
+    geode::log::debug("Found {} frames of {}", atlas->frames.size(), toUtf8(path));
+    return true;
 }
 
 void FrameTable::apply(Atlas& atlas, std::shared_ptr<AtlasDocument const> document, AtlasChanges const* changes,
     CCTexture2D* texture, std::vector<FrameChange>& result) {
     auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
     auto const& next = *document;
-    if (auto const image = textureOf(atlas); image && image != texture) m_changedImage = true;
     if (m_hasLateDeaths.load(std::memory_order_acquire)) forgetLateDeaths();
-    // Frames are about to change under the aliases which point at them.
+    if (auto const image = textureOf(atlas); image && image != texture) m_changedImage = true;
+    // Frames are about to change under the aliases which point at them, and
+    // those can come from other sheets.
     std::vector<FrameChange> aliasesBefore;
-    for (auto const id : atlas.aliases) aliasesBefore.push_back({id, FrameLook::of(frame(id)), nullptr});
+    if (m_hasAliases) for (auto const& [key, other] : m_atlases)
+        for (auto const id : other.aliases) aliasesBefore.push_back({id, look(id), nullptr});
 
     std::vector<std::string> dropped;
     auto const remove = [&](FrameId id) {
@@ -323,7 +410,7 @@ void FrameTable::apply(Atlas& atlas, std::shared_ptr<AtlasDocument const> docume
         if (m_slots[id].frame) objects.push_back(m_slots[id].frame);
         auto const name = *m_slots[id].name;
         dropped.push_back(name);
-        result.push_back({id, FrameLook::of(m_slots[id].frame), nullptr});
+        result.push_back({id, look(id), nullptr});
         // Sprites and animations may still hold these. An empty rect keeps
         // them from showing whatever the new sheet has at the old position.
         for (auto const object : objects) write(object, {});
@@ -342,8 +429,9 @@ void FrameTable::apply(Atlas& atlas, std::shared_ptr<AtlasDocument const> docume
     std::erase_if(atlas.frames, [&](FrameId id) { return m_slots[id].owner != &atlas; });
 
     unsigned foreign = 0;
+    auto const scale = imageScale(texture);
     auto const update = [&](AtlasDocument::Frame const& wanted) {
-        if (!place(atlas, next.name(wanted), wanted.geometry, texture, result)) ++foreign;
+        if (!place(atlas, next.name(wanted), scaled(wanted.geometry, scale), texture, result)) ++foreign;
     };
     if (changes) for (auto const index : changes->changed) update(next.frames()[index]);
     else for (auto const& wanted : next.frames()) update(wanted);
@@ -353,23 +441,16 @@ void FrameTable::apply(Atlas& atlas, std::shared_ptr<AtlasDocument const> docume
         for (auto& [key, other] : m_atlases) {
             auto const wanted = &other != &atlas && other.applied ? other.applied->find(name) : nullptr;
             auto const image = wanted ? textureOf(other) : nullptr;
-            if (!image) continue;
-            auto const added = result.size();
-            if (!place(other, name, wanted->geometry, image, result)) continue;
+            if (!image || !place(other, name, scaled(wanted->geometry, imageScale(image)), image, result)) continue;
             m_changedImage = m_changedImage || image != texture;
-            // To the sprites this is one change, from the old sheet to the new.
-            if (result.size() > added) {
-                auto const removed = std::ranges::find(result, result.back().id, &FrameChange::id);
-                if (removed != result.end() - 1) {
-                    removed->now = result.back().now;
-                    result.pop_back();
-                }
-            }
             break;
         }
     }
 
     if (!aliasesBefore.empty() || !next.aliases().empty()) applyAliases(atlas, next, aliasesBefore, result);
+    for (auto const& [id, before, now] : aliasesBefore)
+        if (auto const owner = m_slots[id].owner; owner && owner != &atlas && m_slots[id].alias && look(id) != before)
+            result.push_back({id, before, frame(id)});
     if (foreign) geode::log::debug("{} of {} frames in {} belong to another sheet and were left alone",
         foreign, next.frames().size(), toUtf8(atlas.path));
     atlas.textureName = next.textureName();
@@ -382,12 +463,21 @@ bool FrameTable::place(Atlas& atlas, std::string_view name, FrameGeometry const&
     auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
     auto const cached = cachedFrame(cache, name);
     auto id = findName(name);
-    if (cached ? !id || idOf(cached) != id || m_slots[id].owner != &atlas
-               : id && m_slots[id].owner && m_slots[id].owner != &atlas) return false;
+    if (auto const owner = m_slots[id].owner; owner && owner != &atlas) return false;
+    if (cached && (idOf(cached) != id || m_slots[id].owner != &atlas)) {
+        // When another mod had loaded the sheet, its plist may not have had
+        // this frame at the time of adopt().
+        if (m_slots[idOf(cached)].owner || cached->m_pobTexture != texture) return false;
+        std::vector<Atlas*> none;
+        claim(atlas, name, cached, none);
+        id = idOf(cached);
+    }
     if (!id) id = slotFor(name);
-    FrameLook before;
+    // The game removed this frame and nothing shows it. If the frame is needed
+    // again, the game loads the new version.
+    if (m_slots[id].owner == &atlas && !m_slots[id].alias && !m_slots[id].frame && !m_slots[id].uses) return true;
+    auto const before = look(id);
     if (m_slots[id].alias) {
-        before = FrameLook::of(frame(id));
         std::erase(atlas.aliases, id);
         if (cache->m_pSpriteFramesAliases) cache->m_pSpriteFramesAliases->removeObjectForKey(std::string(name));
         m_slots[id].owner = nullptr;
@@ -408,7 +498,6 @@ bool FrameTable::place(Atlas& atlas, std::string_view name, FrameGeometry const&
         cache->m_pSpriteFrames->setObject(created, std::string(name));
         changed = true;
     } else {
-        if (!before.texture) before = FrameLook::of(slot.frame);
         auto const refresh = [&](CCSpriteFrame* object) {
             if (matches(object, geometry, texture)) return;
             write(object, geometry);
@@ -455,11 +544,8 @@ void FrameTable::applyAliases(Atlas& atlas, AtlasDocument const& document,
         setAlias(id, target);
         atlas.aliases.push_back(id);
 
-        // A name can turn from a frame into an alias within one edit.
-        auto const removed = std::ranges::find(result, id, &FrameChange::id);
         auto const now = m_slots[target].frame;
-        if (removed != result.end()) removed->now = now;
-        else if (auto const look = lookBefore(id); look != FrameLook::of(now)) result.push_back({id, look, now});
+        if (auto const before = lookBefore(id); before != FrameLook::of(now)) result.push_back({id, before, now});
     }
     for (auto const id : old) {
         if (!m_slots[id].alias || std::ranges::find(atlas.aliases, id) != atlas.aliases.end()) continue;

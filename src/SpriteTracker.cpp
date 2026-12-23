@@ -9,12 +9,27 @@ using namespace cocos2d;
 namespace atr {
 namespace {
 
+struct ProtectedSprite : CCSprite { using CCSprite::setDirtyRecursively; };
+
 bool same(float a, float b) { return std::fabs(a - b) <= .0001f; }
 bool same(CCSize const& a, CCSize const& b) { return same(a.width, b.width) && same(a.height, b.height); }
 bool same(CCRect const& a, CCRect const& b) {
     return same(a.origin.x, b.origin.x) && same(a.origin.y, b.origin.y) && same(a.size, b.size);
 }
 bool isEmpty(CCSize const& size) { return size.width <= 0 || size.height <= 0; }
+
+/** Whether two textures can be drawn with the same blend function. */
+bool sameAlpha(CCTexture2D* a, CCTexture2D* b) {
+    return a && b && a->hasPremultipliedAlpha() == b->hasPremultipliedAlpha();
+}
+
+/** Change which frame something uses. */
+void setFrame(FrameId& frame, FrameId id) {
+    if (frame == id) return;
+    auto& frames = FrameTable::get();
+    frames.use(id);
+    frames.unuse(std::exchange(frame, id));
+}
 
 /** A batched sprite's own texture must equal its batch's; Cocos does not update it. */
 void assignTexture(CCSprite* sprite, CCTexture2D* texture) {
@@ -45,17 +60,25 @@ void SpriteTracker::frameShown(CCSprite* sprite, CCSpriteFrame* frame) {
     if (sprite == m_refreshing || !onMainThread()) return;
     forgetLateDeaths();
     auto& frames = FrameTable::get();
-    auto id = frames.idOf(frame);
+    auto id = frames.follow(frame);
     auto const alias = std::exchange(m_alias, 0);
     if (alias && frame == m_aliasFrame && frames.frame(alias) == frame
         && m_aliasTime == CCDirector::sharedDirector()->getTotalFrames()) id = alias;
     auto const record = m_sprites.insert(static_cast<CCNode*>(sprite)).first;
-    if (record->frame != id) {
-        frames.use(id);
-        frames.unuse(std::exchange(record->frame, id));
-    }
+    setFrame(record->frame, id);
     record->flags = 0;
     frames.unuse(alias);
+}
+
+void SpriteTracker::particleShown(CCParticleSystemQuad* system, CCSpriteFrame* frame) {
+    if (!onMainThread()) return;
+    forgetLateDeaths();
+    setFrame(*m_particles.insert(static_cast<CCNode*>(system)).first, FrameTable::get().follow(frame));
+}
+
+void SpriteTracker::replace(FrameId from, FrameId to) {
+    m_sprites.forEach([&](void const*, Record& record) { if (record.frame == from) setFrame(record.frame, to); });
+    m_particles.forEach([&](void const*, FrameId& frame) { if (frame == from) setFrame(frame, to); });
 }
 
 void SpriteTracker::frameLookedUp(char const* name, CCSpriteFrame* frame) {
@@ -75,8 +98,9 @@ void SpriteTracker::batchCreated(CCSpriteBatchNode* batch) {
 }
 
 void SpriteTracker::forget(void const* node) {
-    if (!m_sprites.erase(node, [](Record const& record) { FrameTable::get().unuse(record.frame); }))
-        m_batches.erase(node);
+    if (m_sprites.erase(node, [](Record const& record) { FrameTable::get().unuse(record.frame); })
+        || m_batches.erase(node)) return;
+    m_particles.erase(node, [](FrameId frame) { FrameTable::get().unuse(frame); });
 }
 
 void SpriteTracker::nodeDestroyed(CCNode* node) {
@@ -120,13 +144,17 @@ void SpriteTracker::setFlags(CCSprite* sprite, std::uint32_t flags) {
     if (auto const record = m_sprites.find(static_cast<CCNode*>(sprite))) record->flags = flags;
 }
 
-void SpriteTracker::refresh(std::span<FrameChange const> changes, std::span<ResizedTexture const> resized) {
+void SpriteTracker::refresh(std::span<FrameChange> changes, std::span<ResizedTexture const> resized) {
     if (changes.empty() && resized.empty()) return;
     forgetLateDeaths();
     auto& frames = FrameTable::get();
     m_decisions.assign(frames.idLimit(), 0);
-    for (std::size_t i = 0; i < changes.size(); ++i)
-        m_decisions[changes[i].id] = static_cast<std::uint32_t>(i + 1);
+    for (std::size_t i = 0; i < changes.size(); ++i) {
+        auto& decision = m_decisions[changes[i].id];
+        // One plist can give up a frame and another one take it over.
+        if (decision) changes[decision - 1].now = changes[i].now;
+        else decision = static_cast<std::uint32_t>(i + 1);
+    }
 
     m_updates.clear();
     m_blockedBatches.clear();
@@ -162,14 +190,33 @@ void SpriteTracker::refresh(std::span<FrameChange const> changes, std::span<Resi
             continue;
         } else if (!sprite->m_pobBatchNode || liveBatch(sprite)) {
             auto const record = m_sprites.find(static_cast<CCNode*>(sprite));
-            auto const showsFrame = record && record->frame
-                && shows(sprite, *record, FrameLook::of(frames.frame(record->frame)));
+            auto const showsFrame = record && frames.isNamed(record->frame)
+                && shows(sprite, *record, frames.look(record->frame));
             auto const& rect = sprite->m_obRect;
             if (!showsFrame && !sprite->m_bRectRotated && same(rect.origin.x, 0) && same(rect.origin.y, 0)
                 && same(rect.size, update.resized->oldSize)) fillTexture(sprite, update.resized->oldSize);
             else recomputeRect(sprite);
         }
+        // Cocos forgets that children move when the size of their parent changes.
+        if (sprite->m_pobBatchNode && sprite->getChildrenCount()) (sprite->*&ProtectedSprite::setDirtyRecursively)(true);
     }
+    if (!m_particles.empty()) refreshParticles(changes, resized);
+}
+
+void SpriteTracker::refreshParticles(std::span<FrameChange const> changes, std::span<ResizedTexture const> resized) {
+    std::vector<std::pair<geode::Ref<CCParticleSystemQuad>, CCSpriteFrame*>> updates;
+    m_particles.forEach([&](void const* key, FrameId id) {
+        auto const system = static_cast<CCParticleSystemQuad*>(static_cast<CCNode*>(const_cast<void*>(key)));
+        auto const decision = id < m_decisions.size() ? m_decisions[id] : 0;
+        auto const change = decision ? &changes[decision - 1] : nullptr;
+        auto const frame = change ? change->now : FrameTable::get().frame(id);
+        auto const texture = change ? change->before.texture : frame ? frame->m_pobTexture : nullptr;
+        // It may have been given another image since. Without a frame to show,
+        // the particles stay as they are until they are created again.
+        if (!frame || system->m_pTexture != texture || isEmpty(frame->m_obRect.size)) return;
+        if (change || std::ranges::contains(resized, texture, &ResizedTexture::texture)) updates.emplace_back(system, frame);
+    });
+    for (auto const& [system, frame] : updates) system->setDisplayFrame(frame);
 }
 
 void SpriteTracker::showFrame(Update const& update, FrameChange const& change, std::span<FrameChange const> changes) {
@@ -192,13 +239,22 @@ void SpriteTracker::showFrame(Update const& update, FrameChange const& change, s
         setFlags(sprite, Blank);
         return;
     }
-    if (batch && batch->m_pobTextureAtlas->getTexture() != texture
+    // The game itself can have loaded the image twice, once for the frames and
+    // once for the batch. Leave that alone unless the edit brought a new one.
+    if (batch && texture != change.before.texture && batch->m_pobTextureAtlas->getTexture() != texture
         && !moveBatch(batch, texture, sprite, changes)) {
         setFlags(sprite, Outdated);
         return;
     }
     if (batch) assignTexture(sprite, texture);
+    // Cocos resets these when the texture changes, which glows would not survive.
+    auto const keepsBlending = sameAlpha(sprite->m_pobTexture, texture);
+    auto const blending = sprite->getBlendFunc();
+    auto const modifiesColor = sprite->isOpacityModifyRGB();
     sprite->setDisplayFrame(frame);
+    if (auto const now = sprite->getBlendFunc(); keepsBlending && (now.src != blending.src || now.dst != blending.dst))
+        sprite->setBlendFunc(blending);
+    if (keepsBlending && sprite->isOpacityModifyRGB() != modifiesColor) sprite->setOpacityModifyRGB(modifiesColor);
     if (customSize) sprite->setContentSize(size);
     setFlags(sprite, 0);
 }
@@ -233,7 +289,8 @@ bool SpriteTracker::prepareBatch(CCSprite* sprite, CCSpriteFrame* frame) {
     auto const texture = frame->m_pobTexture;
     if (!texture || texture == sprite->m_pobTexture || !FrameTable::get().hasChangedImage() || !onMainThread()) return true;
     auto const batch = liveBatch(sprite);
-    if (!batch) return true;
+    // Cocos would ask the deleted batch for its texture.
+    if (!batch) return false;
     if (batch->m_pobTextureAtlas->getTexture() != texture) {
         m_blockedBatches.clear();
         if (!moveBatch(batch, texture, sprite, {})) return false;
@@ -265,7 +322,10 @@ bool SpriteTracker::moveBatch(CCSpriteBatchNode* batch, CCTexture2D* texture,
         m_blockedBatches.push_back(batch);
         return false;
     }
+    auto const keepsBlending = sameAlpha(batch->m_pobTextureAtlas->getTexture(), texture);
+    auto const blending = batch->getBlendFunc();
     batch->setTexture(texture);
+    if (keepsBlending) batch->setBlendFunc(blending);
     for (unsigned i = 0; descendants && i < descendants->count(); ++i)
         assignTexture(static_cast<CCSprite*>(static_cast<CCNode*>(descendants->objectAtIndex(i))), texture);
     return true;

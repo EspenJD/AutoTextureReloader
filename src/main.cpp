@@ -5,6 +5,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/loader/SettingV3.hpp>
 #include <Geode/modify/CCEGLView.hpp>
+#include <Geode/modify/CCParticleSystemQuad.hpp>
 #include <Geode/modify/CCSprite.hpp>
 #include <Geode/modify/CCSpriteBatchNode.hpp>
 #include <Geode/modify/CCSpriteFrameCache.hpp>
@@ -112,8 +113,15 @@ class $modify(TrackedBatch, CCSpriteBatchNode) {
     }
 };
 
-// Only plists with alternative frame names need this hook. Geometry Dash has
-// none, so it stays off until the first one appears.
+class $modify(TrackedParticles, CCParticleSystemQuad) {
+    void setDisplayFrame(CCSpriteFrame* frame) {
+        CCParticleSystemQuad::setDisplayFrame(frame);
+        if (g_lifetimesHooked && frame) SpriteTracker::get().particleShown(this, frame);
+    }
+};
+
+// Only alternative frame names need this hook. The game itself has none, so it
+// stays off until a mod adds the first one.
 Hook* g_aliasHook = nullptr;
 
 class $modify(AliasLookup, CCSpriteFrameCache) {
@@ -208,14 +216,16 @@ $on_mod(Loaded) {
     }
     // Whoever creates this decides which thread counts as the game's.
     SpriteTracker::get();
-    FrameTable::get().onFirstAlias([] {
-        // Not right now: this can happen inside another mod's hook of the same
-        // function, and adding one reorders the list which is being run.
-        Loader::get()->queueInMainThread([] {
+    FrameTable::get().onFirstAlias([](bool loading) {
+        auto const enable = [] {
             if (!g_aliasHook) return;
             if (auto const enabled = g_aliasHook->enable(); enabled.isErr())
                 log::warn("Sprites created by alternative frame names will not be updated: {}", enabled.unwrapErr());
-        });
+        };
+        // A sheet can be loaded from inside another mod's hook of the same
+        // function, and adding one reorders the list which is being run.
+        if (loading) Loader::get()->queueInMainThread(enable);
+        else enable();
     });
     LiveReload::setEnabled(Mod::get()->getSettingValue<bool>("enabled"));
     LiveReload::setDeferred(Mod::get()->getSettingValue<bool>("defer-while-playing"));

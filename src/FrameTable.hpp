@@ -9,11 +9,13 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace atr {
@@ -51,6 +53,9 @@ struct Atlas {
     std::vector<FrameId> frames, aliases;
     // The document whose contents are on screen. Unknown until the first edit.
     std::shared_ptr<AtlasDocument const> applied;
+    // The game removed some of the frames, and another mod can have loaded
+    // them again since; see FrameTable::adopt().
+    bool incomplete = false;
 };
 
 /**
@@ -74,18 +79,33 @@ public:
     /** Can be called by any thread, although Cocos only expects one. */
     void frameDeleted(cocos2d::CCSpriteFrame* frame);
 
-    /** The id of a frame object, or zero when it did not come from a plist. */
+    /** The id of a frame object, or zero while it has none. */
     FrameId idOf(cocos2d::CCSpriteFrame* frame) {
         if (m_hasLateDeaths.load(std::memory_order_acquire)) forgetLateDeaths();
         auto const id = m_objects.find(frame);
         return id ? *id : 0;
     }
+    /**
+     * The id of any frame object. One which was not captured gets an id without
+     * a name, so that sprites can be found if its sheet becomes known later.
+     */
+    FrameId follow(cocos2d::CCSpriteFrame* frame) {
+        if (auto const id = idOf(frame)) return id;
+        auto const id = takeSlot();
+        bind(id, frame);
+        return id;
+    }
+    /** Whether the frame is known to come from a sheet. */
+    bool isNamed(FrameId id) const { return m_slots[id].name != nullptr; }
     /** Whether an edit has ever moved a sheet's frames to another image. */
     bool hasChangedImage() const { return m_changedImage; }
     /** The id of an alternative frame name, or zero when it is not an alias. */
     FrameId aliasId(char const* name);
-    /** Called when the first alternative frame name appears. */
-    void onFirstAlias(void (*handler)()) { m_onFirstAlias = handler; }
+    /**
+     * Called when the first alternative frame name appears, with whether this
+     * happens while the game is loading a sheet.
+     */
+    void onFirstAlias(void (*handler)(bool loading)) { m_onFirstAlias = handler; }
 
     // An id stays valid while something uses it, even without a frame object.
     void use(FrameId id) { if (id) ++m_slots[id].uses; }
@@ -95,11 +115,21 @@ public:
     std::size_t idLimit() const { return m_slots.size(); }
     /** The frame object which id stands for at the moment, or null. */
     cocos2d::CCSpriteFrame* frame(FrameId id) const;
+    /** What sprites which show a frame look like, even if its object is gone. */
+    FrameLook look(FrameId id) const;
 
     // Called to apply edits.
 
-    /** Forget sheets which the game has unloaded. */
+    /** Forget sheets which the game has unloaded, and frames which died in other threads. */
     void removeUnloaded();
+    /**
+     * Find the frames of a sheet which another mod loaded without calling the
+     * game's own function. The document only needs to have the right names, and
+     * isOwn tells whether a texture shows the sheet's image. Returns whether
+     * any frame was found that the table did not know yet.
+     */
+    bool adopt(std::filesystem::path const& path, FileKey const& key, AtlasDocument const& document,
+        std::function<bool(cocos2d::CCTexture2D*)> const& isOwn);
     std::unordered_map<FileKey, Atlas>& atlases() { return m_atlases; }
     Atlas* find(FileKey const& key);
     /** The texture of a loaded sheet, or null when it has no live frames. */
@@ -120,12 +150,15 @@ public:
 
 private:
     struct Slot {
-        // Points into m_names; null while the slot is free.
+        // Points into m_names; null for a frame whose sheet is not known.
         std::string const* name = nullptr;
+        bool taken = false;
         // The newest object, normally the one in the frame cache. The game can
         // evict it, keep it in an animation, and then load the sheet again.
         cocos2d::CCSpriteFrame* frame = nullptr;
         std::vector<cocos2d::CCSpriteFrame*> older;
+        // How the last object looked, if it died while sprites were showing it.
+        std::unique_ptr<FrameLook> last;
         Atlas* owner = nullptr;
         // For an alias, the frame it stands for, which it keeps in use.
         FrameId target = 0;
@@ -138,19 +171,21 @@ private:
     };
 
     FrameId findName(std::string_view name) const;
-    FrameId slotFor(std::string_view name);
+    FrameId takeSlot();
+    FrameId slotFor(std::string_view name, cocos2d::CCSpriteFrame* frame = nullptr);
     void freeIfUnused(FrameId id);
     void bind(FrameId id, cocos2d::CCSpriteFrame* frame);
-    void forgetFrame(cocos2d::CCSpriteFrame* frame);
+    void forgetFrame(cocos2d::CCSpriteFrame* frame, FrameLook const* look = nullptr);
     void forgetLateDeaths();
-    void setAlias(FrameId id, FrameId target);
+    void setAlias(FrameId id, FrameId target, bool loading = false);
     void clearAlias(FrameId id);
     void disown(Atlas& atlas);
-    void claim(Atlas& atlas, FrameId id, cocos2d::CCSpriteFrame* frame, std::vector<Atlas*>& losers);
+    void claim(Atlas& atlas, std::string_view name, cocos2d::CCSpriteFrame* frame, std::vector<Atlas*>& losers);
+    void removeFrom(std::vector<Atlas*> const& losers);
     bool place(Atlas& atlas, std::string_view name, FrameGeometry const& geometry,
         cocos2d::CCTexture2D* texture, std::vector<FrameChange>& result);
-    void aliasAdded();
     void captureAliases(Atlas& atlas, cocos2d::CCDictionary* frames);
+    void captureAlias(Atlas& atlas, std::string_view name, std::string_view target, bool loading);
     void applyAliases(Atlas& atlas, AtlasDocument const& document,
         std::vector<FrameChange> const& before, std::vector<FrameChange>& result);
 
@@ -165,11 +200,11 @@ private:
     DWORD const m_mainThread = GetCurrentThreadId();
     // Frames deleted by other threads.
     std::mutex m_lateMutex;
-    std::vector<cocos2d::CCSpriteFrame*> m_lateDeaths;
+    std::vector<std::pair<cocos2d::CCSpriteFrame*, FrameLook>> m_lateDeaths;
     std::atomic_bool m_hasLateDeaths = false;
     bool m_hasAliases = false;
     bool m_changedImage = false;
-    void (*m_onFirstAlias)() = nullptr;
+    void (*m_onFirstAlias)(bool) = nullptr;
 };
 
 }

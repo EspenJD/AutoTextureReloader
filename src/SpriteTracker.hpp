@@ -41,6 +41,8 @@ public:
     void frameShown(cocos2d::CCSprite* sprite, cocos2d::CCSpriteFrame* frame);
     /** Remember that a frame was just requested through an alternative name. */
     void frameLookedUp(char const* name, cocos2d::CCSpriteFrame* frame);
+    /** Custom particles can be drawn from a sheet as well. */
+    void particleShown(cocos2d::CCParticleSystemQuad* system, cocos2d::CCSpriteFrame* frame);
     void batchCreated(cocos2d::CCSpriteBatchNode* batch);
     void nodeDestroyed(cocos2d::CCNode* node);
     /**
@@ -50,10 +52,16 @@ public:
      */
     bool prepareBatch(cocos2d::CCSprite* sprite, cocos2d::CCSpriteFrame* frame);
 
+    /** Everything showing one frame is showing another one, with the same name. */
+    void replace(FrameId from, FrameId to);
+
     // Called after an edit.
 
-    /** Bring sprites up to date with changed frames and resized textures. */
-    void refresh(std::span<FrameChange const> changes, std::span<ResizedTexture const> resized);
+    /**
+     * Bring sprites up to date with changed frames and resized textures. The
+     * same frame can occur in several changes, from different plists.
+     */
+    void refresh(std::span<FrameChange> changes, std::span<ResizedTexture const> resized);
 
     std::size_t spriteCount() const { return m_sprites.size(); }
     bool isTracked(cocos2d::CCSprite* sprite) { return m_sprites.contains(sprite); }
@@ -84,6 +92,7 @@ private:
     bool moveBatch(cocos2d::CCSpriteBatchNode* batch, cocos2d::CCTexture2D* texture,
         cocos2d::CCSprite* trigger, std::span<FrameChange const> changes);
     void showFrame(Update const& update, FrameChange const& change, std::span<FrameChange const> changes);
+    void refreshParticles(std::span<FrameChange const> changes, std::span<ResizedTexture const> resized);
     static void recomputeRect(cocos2d::CCSprite* sprite);
     static void fillTexture(cocos2d::CCSprite* sprite, cocos2d::CCSize oldSize);
     void setFlags(cocos2d::CCSprite* sprite, std::uint32_t flags);
@@ -91,6 +100,7 @@ private:
     DWORD const m_mainThread = GetCurrentThreadId();
     PointerMap<Record> m_sprites;
     PointerMap<bool> m_batches;
+    PointerMap<FrameId> m_particles;
     // The alias used for the most recent frame lookup.
     FrameId m_alias = 0;
     cocos2d::CCSpriteFrame* m_aliasFrame = nullptr;
