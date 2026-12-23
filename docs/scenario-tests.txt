@@ -1,48 +1,67 @@
 PASS an edit made before the reload service started is applied (38 ms)
 PASS the sheet of the loading screen is followed
-PASS the game's own sheets are read exactly as the game reads them (22 sheets, 8796 frames, 0 wrong)
+PASS the game's own sheets are read exactly as the game reads them (22 sheets, 8805 frames, 0 wrong)
 PASS a sheet is loaded
 PASS edits to an unloaded sheet cost nothing
 PASS a sheet edited while it was unloaded is read from disk when it is loaded again
 PASS the reloaded sheet still follows edits (38 ms)
+PASS a parsed plist is forgotten when any of its qualities is edited (8 ms)
 PASS loading a sheet repeatedly does not grow the frame table
 PASS an unloaded sheet is forgotten
 PASS two sheets which share a frame name are loaded
-PASS a sheet follows edits although one of its names belongs to another sheet (46 ms)
+PASS a sheet follows edits although one of its names belongs to another sheet (42 ms)
 PASS the sheet which owns the shared name follows edits too (38 ms)
-PASS a larger image followed by its plist 90 ms later (133 ms)
+PASS a larger image followed by its plist 90 ms later (142 ms)
 PASS no frame mixed the old and new layout
 PASS a plist followed by its larger image 250 ms later (304 ms)
 PASS no frame mixed the old and new layout, plist first
 PASS a smaller image followed by its plist 20 ms later (67 ms)
 PASS no frame mixed the old and new layout, smaller image
 PASS an image which does not fit its sheet is held back
-PASS both are applied once the plist fits (17 ms)
+PASS both are applied once the plist fits (38 ms)
 PASS no frame mixed the old and new layout, held back
 PASS the image alone can be edited afterwards (38 ms)
-PASS an image written slowly in place (304 ms)
+PASS an image written slowly in place (271 ms)
 PASS half-written images are never shown
 PASS broken and deleted files change nothing
-PASS the files are followed again when they come back (38 ms)
+PASS the files are followed again when they come back (42 ms)
 PASS a moved frame with a flipped sprite (38 ms)
 PASS a sprite with its own rectangle keeps it, with correct coordinates in the resized image
 PASS a sprite with its own content size keeps it and shows the moved frame
+PASS the frame of some altered sprites moves (38 ms)
+PASS a sprite and particles which were given another image keep it
+PASS both images get a new size, but no new plist (129 ms)
+PASS a flipped sprite stays in its place
+PASS and so does one with its own content size
+PASS a sprite of a whole image shows the new one in its own size
+PASS a frame as large as the old image keeps its size
 PASS the sheet is loaded a second time
 PASS sprites of both generations follow an edit (42 ms)
 PASS the frame object from the first load is updated too
 PASS a sprite created from the old frame object is correct
 PASS removing a frame from the plist (38 ms)
-PASS a frame which the plist did not have before (37 ms)
-PASS a sprite can use the new frame at once
-PASS the new frame is removed again (38 ms)
-PASS the table has forgotten the removed frame
+PASS another mod loads the sheet for the third generation (42 ms)
+PASS and it is edited once more (38 ms)
+PASS the first of two plists with the same frames is edited (38 ms)
+PASS a sheet loses its only name and its image
+PASS a sheet with the only name of another one is edited (38 ms)
+PASS it is not loaded again
+PASS all frames are removed from a sheet (38 ms)
+PASS and come back (38 ms)
+PASS a sheet is edited (42 ms)
+PASS the game loads a frame while live reload is off
+PASS the version before that is applied again (4 ms)
 PASS a frame which the plist did not have before (37 ms)
 PASS a sprite can use the new frame at once
 PASS the new frame is removed again (37 ms)
 PASS the table has forgotten the removed frame
 PASS a frame which the plist did not have before (42 ms)
 PASS a sprite can use the new frame at once
-PASS the new frame is removed again (37 ms)
+PASS the new frame is removed again (38 ms)
+PASS the table has forgotten the removed frame
+PASS a frame which the plist did not have before (37 ms)
+PASS a sprite can use the new frame at once
+PASS the new frame is removed again (38 ms)
 PASS the table has forgotten the removed frame
 PASS the frame is added once more (38 ms)
 PASS a sheet with an added frame can be unloaded
@@ -58,28 +77,190 @@ PASS both pictures are shown
 PASS the sheet which has the name now follows an edit (42 ms)
 PASS the sheet which lost the name follows edits of its other frames (38 ms)
 PASS neither sheet disturbed the other
+PASS the frame object which the first sheet lost is unchanged
 PASS an image is loaded twice
-PASS an edited sheet whose image is loaded with and without premultiplied alpha (38 ms)
-PASS the same with a larger image (38 ms)
+PASS an edited sheet whose image is loaded with and without premultiplied alpha (42 ms)
+PASS the same with a larger image (42 ms)
 PASS no frame mixed the old and new layout, two textures
 PASS a frame deleted by another thread is forgotten
 PASS a sprite deleted by another thread is forgotten
 PASS a sheet with aliases is loaded and edited (38 ms)
 PASS a sprite created by an alternative name shows the right frame
-PASS the sprite follows its name to another frame (38 ms)
+PASS the sprite follows its name to another frame (37 ms)
 PASS a sprite using the real name stays with its frame
+PASS sprites which only have the same frame keep it when the name moves (38 ms)
+PASS and when it moves back (38 ms)
 PASS the alias works again after its sheet was unloaded and loaded (38 ms)
+PASS an alternative name becomes a frame (38 ms)
+PASS no alias has the name of a frame
+PASS and an alternative name again (37 ms)
+PASS it is gone when its sheet is unloaded
+PASS another mod's sheet with an alias is edited (38 ms)
+PASS a sprite follows the alias to another frame (38 ms)
+PASS an alias does not take the name of a frame
+PASS whose own sheet can still be edited (42 ms)
+PASS a sheet is loaded through a link from outside of Resources
+PASS and follows its file (42 ms)
+PASS another mod loads two sheets instead of one
+PASS the first edit moves and renames frames (138 ms)
+PASS no frame mixed the old and new layout, stacked sheets
+PASS a sprite created by an alternative name follows it
+PASS the other sheet can be edited too (38 ms)
+PASS another mod loads two dictionaries for one sheet
+PASS the first edit moves and renames frames (138 ms)
+PASS no frame mixed the old and new layout, stacked sheets
+PASS a sprite created by an alternative name follows it
+PASS the other sheet can be edited too (38 ms)
+PASS another mod loads a sheet in its own way
+PASS its plist is followed (38 ms)
+PASS a larger image followed by its plist (133 ms)
+PASS no frame mixed the old and new layout, sheet of another mod
+PASS a frame is removed from it (42 ms)
+PASS and comes back (37 ms)
+PASS the frames of the texture pack are left alone
+PASS the sheet of another mod can be unloaded
+PASS an image whose sheet was not known yet, with two textures (38 ms)
+PASS a sheet which Cocos has forgotten to have loaded (38 ms)
+PASS a texture is replaced by one whose size is fixed
+PASS it can be edited (36 ms)
+PASS and gets a new size, 64x64 (38 ms)
+PASS no frame mixed the old and new layout, fixed storage
+PASS the replacement has the same settings and the old texture is gone (0x2600, 0x812f, -0.25, 4, 54)
+PASS and gets a new size, 24x24 (38 ms)
+PASS no frame mixed the old and new layout, fixed storage
+PASS the replacement has the same settings and the old texture is gone (0x2600, 0x812f, -0.25, 4, 0)
+PASS sheets with unusual textures are loaded
+PASS their images are edited (50 ms)
+PASS an image with fewer colors gets all of them
+PASS the smaller versions of an image are updated too
+PASS an image is uploaded with unusual settings
+PASS the settings stay as they were
+PASS and so does the bound texture
+PASS a JPEG is saved under the name of a PNG
+PASS an image which the game could not load is not shown
+PASS until it is a PNG (38 ms)
+PASS a sprite whose frame object is gone follows an edit (38 ms)
+PASS and the next one (38 ms)
+PASS an edit after nothing shows the removed frame (38 ms)
+PASS a frame which the game removed stays removed
+PASS an edit removes a frame which is still in use (38 ms)
+PASS another sheet with that name is loaded
+PASS the first sheet is edited again (38 ms)
+PASS an edit of the unloaded sheet adds nothing to the other one
+PASS and it is right when it is loaded again
+PASS both sheets follow their own files (42 ms)
+PASS the removed frame stays blank
+PASS a sprite whose frame is removed becomes blank (37 ms)
+PASS and shows the frame again when it comes back (38 ms)
+PASS the frame is removed once more (37 ms)
+PASS a blank sprite which gets another frame follows that one (38 ms)
+PASS two plists describe one image
+PASS a frame moves from one of them to the other (38 ms)
+PASS a frame moves from one of them to the other (38 ms)
+PASS a frame moves from one of them to the other (38 ms)
+PASS a frame moves from one of them to the other (38 ms)
+PASS sprites with additive blending
+PASS their sheet changes to another image (42 ms)
+PASS the sprites keep their blending
+PASS a sprite whose batch was deleted is kept away from it
+PASS a batched sprite with a child (38 ms)
+PASS the child moves along when the size of its parent changes (95,91.5 and 95,91.5)
+PASS a batch and its sprites have two textures of one image
+PASS the sprites follow an edit (38 ms)
+PASS both textures have the new pixels
+PASS a sheet changes to another image (37 ms)
+PASS a sprite keeps the old picture if its batch must
+PASS the sheet is edited again (38 ms)
+PASS the sprite still has the old picture
+PASS it changes as soon as the batch can (42 ms)
+PASS a frame is removed from two batches (41 ms)
+PASS a blank sprite does not keep its batch from getting another image (38 ms)
+PASS a batch with nothing but a blank sprite has no use for it yet
+PASS it gets it when the game shows a frame again
+PASS a texture pack replaces part of a sheet
+PASS the plist of the rest is edited (37 ms)
+PASS its image gets a new size (38 ms)
+PASS no frame mixed the old and new layout below a texture pack
+PASS the texture pack is removed
+PASS particles follow the frame which they use (37 ms)
+PASS and stay on it in an image with another size (38 ms)
+PASS their blending stays the same
+PASS an image which was read before a save is used after it
+PASS it is brought up to date all the same (1083 ms)
+PASS an image with the same size and a plist which is written slowly (200 ms)
+PASS the image waits for its plist
+PASS a damaged image keeps its plist waiting
+PASS both are applied when the image is repaired (38 ms)
+PASS the plist waits for its image
+PASS a larger image waits for a broken plist
+PASS both are applied when the plist is repaired (38 ms)
+PASS a broken plist never leaves the new image with the old layout
+PASS a sheet is unloaded during an edit
+PASS a sheet which the game unloads during an edit stays unloaded
+PASS a pipe which notices visitors
+PASS an image name in a plist never leads to another computer
+PASS nor when its image gets another size
+PASS a complete path inside of Resources is fine (38 ms)
+PASS a sheet with a frame beyond its image can be edited (38 ms)
+PASS and gets a larger image (38 ms)
+PASS and moves to an image with another name (38 ms)
+PASS two frames change places (58 ms)
+PASS a plist which is saved right after its image is applied together with it
+PASS two frames change places (58 ms)
+PASS a plist which is saved right after its image is applied together with it
+PASS two frames change places (58 ms)
+PASS a plist which is saved right after its image is applied together with it
+PASS two frames change places (59 ms)
+PASS a plist which is saved right after its image is applied together with it
+PASS two frames change places (163 ms)
+PASS an image waits for a plist which is deleted and written again
+PASS but not for one which stays away (838 ms)
+PASS an edit does not wait until all other saves are over (421 ms)
+PASS an image with three areas is edited (38 ms)
+PASS a copy which the game loaded between two saves (38 ms)
+PASS there are two copies
+PASS a texture which another mod filled again between two saves (38 ms)
+PASS a sheet is loaded with another image than its plist names
+PASS both files are edited (37 ms)
+PASS the plist is applied together with the image on screen
+PASS the game loads the new version afterwards
+PASS a sheet is loaded with a texture of its own
+PASS both files are edited (38 ms)
+PASS the plist is applied together with the image on screen
+PASS the game loads the new version afterwards
+PASS a sheet moves to another image while the old one becomes too small for it (37 ms)
+PASS no frame mixed the two images
+PASS a plist which names a missing image keeps the old one waiting
+PASS both are applied once it names the right one (121 ms)
+PASS the smaller image was not shown with the old layout
+PASS a sheet moves to an image which is being saved (238 ms)
+PASS it waits for the new version of that image
+PASS a file which only exists in low quality: quality.png
+PASS the game finds a better version which is added later (0 ms)
+PASS a sheet with doubled resolution is edited (37 ms)
+PASS its frames get half the numbers of the plist
+PASS they take up 60x14 pixels of the image
+PASS a sheet of which only the image has doubled resolution is edited (42 ms)
+PASS a frame beyond the doubled image is not applied
 PASS translucent pixels are exactly those which the game would load (0 differ)
 PASS an image with premultiplied alpha is loaded
 PASS the last of many quick saves is always the one on screen (0 of 27 are not)
 PASS a 2048x2048 image is loaded
-PASS the first edit replaces the whole image (27 ms)
+PASS the first edit replaces the whole image (33 ms)
 PASS the next edit gives exactly the same result (29 ms)
 PASS only the two changed tiles were uploaded (32768 bytes)
-PASS a third edit which changes everything (37 ms)
-PASS an image which was unloaded and loaded again (39 ms)
+PASS two large areas change (28 ms)
+PASS only those were uploaded, by the worker (4194304 bytes)
+PASS a third edit which changes everything (39 ms)
+PASS an image which was unloaded and loaded again (63 ms)
 PASS 20000 short-lived sprites leave no trace
-PASS a sheet whose frames all change places (37 ms)
+PASS a sheet whose frames all change places (61 ms)
 PASS no sprite showed the wrong frame meanwhile
 PASS all sprites are forgotten
+PASS edits which cannot be applied stay away
+PASS a missing image appears after a long time (50 ms)
+PASS a damaged image is repaired after a long time (55 ms)
+PASS a plist is completed after a long time (38 ms)
+PASS an image is repaired which another sheet has been waiting for (104 ms)
+PASS no frame mixed the old and new layout in all that time
 RESULT PASS

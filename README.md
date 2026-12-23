@@ -60,11 +60,11 @@ Medians on one computer with a GeForce RTX 4080 SUPER, with 4000 sprites from th
 
 | Edit | Time until visible | Time taken from the game |
 |---|---:|---:|
-| 4096×4096 image, small repaint | 75 ms | 0.08 ms |
-| 4096×4096 image, complete repaint | 79 ms | 0.06 ms |
-| Sheet with 3444 frames, one offset | 46 ms | 0.03 ms |
-| Sheet with 3444 frames, all offsets | 46 ms | 1.28 ms |
-| Resized image without a new PLIST | 129 ms | 0.47 ms |
+| 4096×4096 image, small repaint | 75 ms | 0.09 ms |
+| 4096×4096 image, complete repaint | 79 ms | 0.07 ms |
+| Sheet with 3444 frames, one offset | 46 ms | 0.06 ms |
+| Sheet with 3444 frames, all offsets | 46 ms | 1.52 ms |
+| Resized image without a new PLIST | 129 ms | 0.42 ms |
 | No edits | – | 0.0001 ms per frame |
 
 [docs/VALIDATION.md](docs/VALIDATION.md) has the comparison with version 1.2.1, the tests, and what was not tested.

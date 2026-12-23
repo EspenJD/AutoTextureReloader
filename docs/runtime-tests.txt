@@ -103,7 +103,7 @@ PASS released objects: texture retain count is unchanged
 PASS released objects: refresh after the sprite died is safe
 PASS idle diagnostics capture live reload ticks
 PASS settled idle interval does not reload anything
-NOTE idle diagnostics after settled measurement: ticks=22, tick-total-ms=0.002, tick-max-ms=0.000
+NOTE idle diagnostics after settled measurement: ticks=33, tick-total-ms=0.007, tick-max-ms=0.000
 PASS ship frame evicted from cache while retained by the sprite
 NOTE real ship_01 spriteOffset +10 replacement written; waiting for automatic watcher
 PASS real ship_01 offset +10 retains frame identity
