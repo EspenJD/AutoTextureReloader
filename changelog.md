@@ -5,6 +5,7 @@
 - Fixed the older of two quick saves sometimes staying on screen
 - Fixed a new image being shown with the old layout while its PLIST was still being written, or was damaged
 - Fixed robots, spiders, particles and glowing sprites sometimes keeping their old layout or changing their colors
+- Fixed sprites sometimes getting the image of another sheet after a frame with the same name had been removed
 - Fixed edits being given up if they had been waiting for more than eight seconds, for example during a level
 - Damaged images, and images of another type than their name says, are no longer applied, because the game cannot load them
 - PLIST files which name an image on another computer can no longer make Windows connect to it
