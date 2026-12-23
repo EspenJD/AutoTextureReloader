@@ -9,7 +9,7 @@ namespace atr::diagnostics {
 /** Main-thread counters which the runtime tests compare around each edit. */
 struct Counters {
     std::uint64_t ticks = 0;
-    std::uint64_t imageRequests = 0, imageUploads = 0, uploadedBytes = 0;
+    std::uint64_t imageRequests = 0, imageUploads = 0, stagedUploads = 0, uploadedBytes = 0;
     std::uint64_t atlasCommits = 0, framesChanged = 0;
     // Edits which only needed new pixels, or only new frame metadata.
     std::uint64_t pixelOnlyUpdates = 0, metadataOnlyUpdates = 0;

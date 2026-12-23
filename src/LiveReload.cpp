@@ -585,6 +585,7 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
             m_contents[texture] = {texture->m_uID, texture->getName(), pixels->grid};
             if (changesSize) resizedTextures.push_back({texture, oldSize});
             ++counters.imageUploads;
+            counters.stagedUploads += image->staged;
             counters.uploadedBytes += areaBytes(image->areas);
         }
         if (image->staged) m_staging.uploaded();
