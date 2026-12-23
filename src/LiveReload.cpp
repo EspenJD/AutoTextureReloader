@@ -528,8 +528,13 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
             if (!isInside(key, s_root))
                 return fail(result.key, LoadStatus::Invalid, "its image must be inside the Resources folder", now);
             auto const loaded = texturesFrom(key);
+            if (!loaded.empty() && m_edits.contains(key)) return fail(result.key, LoadStatus::Retry,
+                "the new version of its image " + toUtf8(path.filename()) + " is not on screen yet", now);
+            auto const name = encodePath(path);
+            if (loaded.empty() && name.empty()) return fail(result.key, LoadStatus::Invalid,
+                "the game cannot open its image " + toUtf8(path) + " because of the letters in its path", now);
             auto const next = loaded.empty()
-                ? CCTextureCache::sharedTextureCache()->addImage(encodePath(path).c_str(), true) : loaded.front();
+                ? CCTextureCache::sharedTextureCache()->addImage(name.c_str(), true) : loaded.front();
             if (!next) return fail(result.key, LoadStatus::Retry,
                 "its image " + toUtf8(path.filename()) + " cannot be loaded", now);
             texture = next;

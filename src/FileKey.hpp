@@ -40,13 +40,20 @@ inline std::filesystem::path decodePath(std::string_view text) {
     return utf8.empty() ? decode(CP_ACP, 0) : utf8;
 }
 
-/** Encode a path for the game, which opens files with ANSI functions. */
+/**
+ * Encode a path for the game, which opens files with ANSI functions. Returns
+ * an empty string if that is impossible: Windows would replace the letters it
+ * does not have by similar ones, which can be the name of another file.
+ */
 inline std::string encodePath(std::filesystem::path const& path) {
     auto const& wide = path.native();
     auto const size = static_cast<int>(wide.size());
     std::string text(wide.size() * 4, '\0');
-    text.resize(WideCharToMultiByte(CP_ACP, 0, wide.data(), size, text.data(), static_cast<int>(text.size()), nullptr, nullptr));
-    return text;
+    auto const length = WideCharToMultiByte(CP_ACP, 0, wide.data(), size, text.data(), static_cast<int>(text.size()), nullptr, nullptr);
+    text.resize(length);
+    std::wstring back(text.size(), L'\0');
+    back.resize(MultiByteToWideChar(CP_ACP, 0, text.data(), length, back.data(), length));
+    return back == wide ? text : std::string();
 }
 
 inline bool isPlistKey(std::wstring_view key) {

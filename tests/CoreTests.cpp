@@ -196,6 +196,9 @@ void testFileKeys() {
     if (GetACP() == 1252) require(decodePath("C:/Sp\xE5r/a.png") == L"C:/Sp\u00E5r/a.png"
         && encodePath(L"C:/Sp\u00E5r/a.png") == "C:/Sp\xE5r/a.png", "an ANSI path was not understood");
     require(decodePath("").empty() && encodePath("").empty(), "empty paths");
+    // Windows would turn the first into "a.png" and the second into "?.png".
+    if (GetACP() == 1252) require(encodePath(L"C:/\u0101.png").empty() && encodePath(L"C:/\u65E5.png").empty(),
+        "a path was replaced by that of another file");
     require(isImageKey(L"a.png") && isImageKey(L"a.jpeg") && !isImageKey(L"a.png.tmp"), "image extensions");
     require(isInside(L"c:\\a\\b.png", L"c:\\a") && !isInside(L"c:\\ab\\b.png", L"c:\\a") && !isInside(L"c:\\a", L"c:\\a"), "isInside");
 }
