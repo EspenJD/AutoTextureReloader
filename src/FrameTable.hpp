@@ -48,7 +48,8 @@ struct FrameChange {
 struct Atlas {
     std::filesystem::path path;
     FileKey key;
-    // The image name in the plist's metadata; empty when it names none.
+    // The image name in the plist's metadata; empty when it names none, or
+    // when another mod loaded the sheet and it is not known yet.
     std::string textureName;
     std::vector<FrameId> frames, aliases;
     // The document whose contents are on screen. Unknown until the first edit.

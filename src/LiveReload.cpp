@@ -89,6 +89,14 @@ bool isLoadedSheet(FileKey const& plist) {
     });
 }
 
+/** Whether a complete path ends with an image name from a plist, in any quality. */
+bool isNamed(FileKey const& image, std::string const& name) {
+    auto const path = stem(std::wstring_view(image));
+    auto const key = fileKey(decodePath(name));
+    auto const end = stem(std::wstring_view(key));
+    return !end.empty() && path.size() > end.size() && path.ends_with(end) && path[path.size() - end.size() - 1] == L'\\';
+}
+
 /** How far the frames of a sheet reach beyond its image. */
 CCSize overhang(CCSize const& needed, unsigned width, unsigned height) {
     return {std::max(0.f, needed.width - width), std::max(0.f, needed.height - height)};
@@ -450,6 +458,11 @@ bool LiveReload::findSheets(ReloadResult const& result) {
             forEachEntry(cachedTextures(), [&](std::string_view, CCObject* object) { cached = cached || object == texture; });
             return !cached;
         }) || found;
+        // With texture packs, one name stands for several images, and the game
+        // would find the first of them. The mod may have chosen another one.
+        if (auto const atlas = frames.find(loaded.key); atlas && atlas->textureName.empty()
+            && isNamed(fileKey(imageOf(*atlas, frames.textureOf(*atlas))), loaded.document->textureName()))
+            atlas->textureName = loaded.document->textureName();
     }
     return found;
 }
