@@ -109,14 +109,22 @@ class $modify(FMODAudioEngine) {
     }
 };
 
-class $modify(GameManager) {
-    void dataLoaded(DS_Dictionary* dictionary) {
-        GameManager::dataLoaded(dictionary);
+class $modify(QuietSettings, GameManager) {
+    void apply() {
         if (!isolated()) return;
         m_bgVolume = 0.f;
         m_sfxVolume = 0.f;
         setGameVariable("0025", true);  // windowed
         setGameVariable("0170", false); // borderless fullscreen
+    }
+    void dataLoaded(DS_Dictionary* dictionary) {
+        GameManager::dataLoaded(dictionary);
+        apply();
+    }
+    // Called instead when there is no save yet.
+    void firstLoad() {
+        GameManager::firstLoad();
+        apply();
     }
 };
 
