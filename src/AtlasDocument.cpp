@@ -85,7 +85,7 @@ public:
             appendDecoded(value, scratch);
             while (m_end - m_at >= 2 && m_at[1] == '!') {
                 if (starts("<!--")) {
-                    skipPast("-->");
+                    skipComment();
                 } else if (starts("<![CDATA[")) {
                     m_at += 9;
                     auto const begin = m_at;
@@ -112,7 +112,8 @@ public:
             auto const stop = static_cast<char const*>(std::memchr(m_at, '<', m_end - m_at));
             if (!stop) malformed();
             m_at = stop;
-            if (starts("<!--")) { skipPast("-->"); continue; }
+            if (starts("<!--")) { skipComment(); continue; }
+            if (starts("<?")) { skipPast("?>"); continue; }
             if (starts("<![CDATA[")) { skipPast("]]>"); continue; }
             auto const tag = readTag();
             if (tag.closing) {
@@ -135,10 +136,15 @@ private:
         m_at += found + marker.size();
     }
 
+    void skipComment() {
+        m_at += 4;
+        skipPast("-->");
+    }
+
     void skipMisc() {
         for (;;) {
             while (m_at != m_end && isSpace(*m_at)) ++m_at;
-            if (starts("<!--")) skipPast("-->");
+            if (starts("<!--")) skipComment();
             else if (starts("<?")) skipPast("?>");
             else if (starts("<!DOCTYPE")) skipDoctype();
             else return;
@@ -236,11 +242,24 @@ std::string_view trimmed(std::string_view text) {
     return text;
 }
 
+/** Read a number and move at past it. */
+bool readNumber(char const*& at, char const* end, float& value) {
+    if (end - at >= 2 && *at == '+' && at[1] != '-') ++at;
+    auto result = std::from_chars(at, end, value);
+    if (result.ec == std::errc::result_out_of_range) {
+        // Too small for a float means zero to the game.
+        double wide = 0;
+        result = std::from_chars(at, end, wide);
+        value = static_cast<float>(wide);
+    }
+    at = result.ptr;
+    return result.ec == std::errc{} && std::isfinite(value);
+}
+
 bool parseNumber(std::string_view text, float& value) {
     text = trimmed(text);
-    if (text.starts_with('+')) text.remove_prefix(1);
-    auto const result = std::from_chars(text.data(), text.data() + text.size(), value);
-    return result.ec == std::errc{} && result.ptr == text.data() + text.size() && std::isfinite(value);
+    auto at = text.data();
+    return readNumber(at, text.data() + text.size(), value) && at == text.data() + text.size();
 }
 
 /** Read numbers from Cocos notation such as "{{x,y},{w,h}}", whose shape must match exactly. */
@@ -256,11 +275,7 @@ bool parseTuple(std::string_view text, std::string_view shape, float (&values)[C
             ++at;
             continue;
         }
-        if (at != end && *at == '+') ++at;
-        auto const result = std::from_chars(at, end, values[count]);
-        if (result.ec != std::errc{} || !std::isfinite(values[count])) return false;
-        at = result.ptr;
-        ++count;
+        if (!readNumber(at, end, values[count++])) return false;
     }
     while (at != end && isSpace(*at)) ++at;
     return at == end;
@@ -269,12 +284,9 @@ bool parseTuple(std::string_view text, std::string_view shape, float (&values)[C
 constexpr std::string_view kPairShape = "{#,#}";
 constexpr std::string_view kRectShape = "{{#,#},{#,#}}";
 
-bool parseFlag(std::string_view tag, std::string_view text, bool& value) {
-    text = trimmed(text);
-    if (tag == "true" || text == "true" || text == "YES" || text == "yes" || text == "1") value = true;
-    else if (tag == "false" || text == "false" || text == "NO" || text == "no" || text == "0") value = false;
-    else return false;
-    return true;
+/** Cocos takes any other text for true, even "NO". */
+bool parseFlag(std::string_view tag, std::string_view text) {
+    return tag == "true" || (tag != "false" && !text.empty() && text != "0" && text != "false");
 }
 
 } // namespace
@@ -323,7 +335,6 @@ private:
         m_format = format;
         m_declaredFormat = 0;
         m_hasFrames = false;
-        m_realTextureName.clear();
         m_frameError.reset();
 
         XmlReader reader(bytes);
@@ -383,8 +394,6 @@ private:
                 m_declaredFormat = static_cast<int>(number);
             } else if (key == "textureFileName" && value.name == "string") {
                 m_document->m_textureName = reader.text(value, scratch);
-            } else if (key == "realTextureFileName" && value.name == "string") {
-                m_realTextureName = reader.text(value, scratch);
             } else reader.skip(value);
         });
     }
@@ -428,9 +437,7 @@ private:
             auto const number = [&](unsigned bit, float& target) {
                 field(bit, [&](std::string_view text) { return parseNumber(text, target); });
             };
-            auto const flag = [&] {
-                if (!parseFlag(value.name, reader.text(value, m_scratch), geometry.rotated)) seen |= kBadFlag;
-            };
+            auto const flag = [&] { geometry.rotated = parseFlag(value.name, reader.text(value, m_scratch)); };
             if (m_format == 3) {
                 if (key == "textureRect") field(1, [&](std::string_view text) {
                     float values[4];
@@ -469,13 +476,9 @@ private:
             }
         });
         if (m_format == 0) {
-            // Cocos accepts legacy files without original dimensions.
-            geometry.sourceWidth = std::fabs(originalWidth);
-            geometry.sourceHeight = std::fabs(originalHeight);
-            if (geometry.sourceWidth <= 0 || geometry.sourceHeight <= 0) {
-                geometry.sourceWidth = geometry.width;
-                geometry.sourceHeight = geometry.height;
-            }
+            // Cocos reads these as integers, and as zero when they are missing.
+            geometry.sourceWidth = std::trunc(std::fabs(originalWidth));
+            geometry.sourceHeight = std::trunc(std::fabs(originalHeight));
         }
         unsigned const required = m_format == 0 ? 63 : 15;
         // Trimming a fully transparent sprite leaves an empty frame, which is valid.
@@ -483,14 +486,7 @@ private:
             || geometry.sourceWidth < 0 || geometry.sourceHeight < 0 || packedWidth < 0 || packedHeight < 0) {
             if (!m_frameError) m_frameError = ParseError{ParseStatus::Invalid, "atlas frame '"
                 + std::string(m_document->name(frame)) + "' has missing or invalid geometry"};
-            return;
         }
-        if (geometry.width == 0 || geometry.height == 0) return;
-        auto& document = *m_document;
-        document.m_requiredWidth = std::max(document.m_requiredWidth,
-            geometry.x + (geometry.rotated ? geometry.height : geometry.width));
-        document.m_requiredHeight = std::max(document.m_requiredHeight,
-            geometry.y + (geometry.rotated ? geometry.width : geometry.height));
     }
 
     void readAliases(XmlReader& reader, Tag const& open) {
@@ -519,8 +515,6 @@ private:
 
     void finish() {
         auto& document = *m_document;
-        if (document.m_textureName.empty()) document.m_textureName = std::move(m_realTextureName);
-
         // Like Cocos, let the last definition of a repeated name win.
         auto const count = document.m_frames.size();
         std::vector<std::uint32_t> moved(count);
@@ -547,6 +541,13 @@ private:
             }
         }
         document.m_frames = std::move(unique);
+        for (auto const& [offset, length, geometry] : document.m_frames) {
+            if (geometry.width == 0 || geometry.height == 0) continue;
+            document.m_requiredWidth = std::max(document.m_requiredWidth,
+                geometry.x + (geometry.rotated ? geometry.height : geometry.width));
+            document.m_requiredHeight = std::max(document.m_requiredHeight,
+                geometry.y + (geometry.rotated ? geometry.width : geometry.height));
+        }
 
         // A frame always takes precedence over an alias with the same name.
         auto& aliases = document.m_aliases;
@@ -556,10 +557,8 @@ private:
         for (auto& alias : aliases) alias.frame = moved[alias.frame];
     }
 
-    static constexpr unsigned kBadFlag = 1u << 31;
-
     std::shared_ptr<AtlasDocument> m_document;
-    std::string m_scratch, m_realTextureName;
+    std::string m_scratch;
     std::optional<ParseError> m_frameError;
     int m_format = 0, m_declaredFormat = 0;
     bool m_hasFrames = false;

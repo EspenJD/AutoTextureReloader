@@ -219,10 +219,22 @@ void testAtlasFormats() {
         "<key>height</key><integer>9</integer><key>offsetX</key><real>1</real><key>offsetY</key><real>2</real>"
         "<key>originalWidth</key><integer>-20</integer><key>originalHeight</key><integer>21</integer>", 0)
         == FrameGeometry{3, 4, 8, 9, 1, 2, 20, 21, false}, "format 0 geometry");
+    std::string const sizes = "<key>x</key><integer>3</integer><key>y</key><integer>4</integer><key>width</key><integer>8</integer>"
+        "<key>height</key><integer>9</integer><key>offsetX</key><real>0</real><key>offsetY</key><real>0</real>";
+    require(legacy(sizes + "<key>originalWidth</key><real>40.75</real><key>originalHeight</key><real>50.5</real>", 0)
+        == FrameGeometry{3, 4, 8, 9, 0, 0, 40, 50, false}, "format 0 with fractional sizes");
+    require(legacy(sizes, 0) == FrameGeometry{3, 4, 8, 9, 0, 0, 0, 0, false}, "format 0 without original sizes");
     std::string const both = "<key>frame</key><string>{{3,4},{8,9}}</string><key>offset</key><string>{1,2}</string>"
         "<key>sourceSize</key><string>{20,21}</string>";
     require(legacy(both, 1) == FrameGeometry{3, 4, 8, 9, 1, 2, 20, 21, false}, "format 1 geometry");
     require(legacy(both + "<key>rotated</key><true/>", 2) == FrameGeometry{3, 4, 8, 9, 1, 2, 20, 21, true}, "format 2 geometry");
+    // The game only takes three texts for false.
+    for (auto const& [value, expected] : {std::pair{"1", true}, {"true", true}, {"NO", true}, {"0", false}, {"false", false}, {"", false}})
+        require(legacy(both + "<key>rotated</key><string>" + value + "</string>", 2).rotated == expected, std::string("rotated as ") + value);
+    require(legacy("<key>frame</key><string>{{1e-50,+4},{8,9}}</string><key>offset</key><string>{-1e-100,2}</string>"
+        "<key>sourceSize</key><string>{20,21}</string>", 1) == FrameGeometry{0, 4, 8, 9, 0, 2, 20, 21, false}, "tiny numbers");
+    // A repeated name replaces the earlier frame, which then needs no room.
+    require(parsed(plist(frame3("twice", 0, 0, 5000, 5000) + frame3("twice", 0, 0, 10, 12)))->requiredWidth() == 10, "a replaced frame counts");
     // A rotated frame occupies its transposed size in the sheet.
     auto const rotated = parsed(plist("<key>old.png</key><dict>" + both + "<key>rotated</key><true/></dict>", 2, ""));
     require(rotated->requiredWidth() == 12 && rotated->requiredHeight() == 12, "rotated extent");
@@ -251,8 +263,13 @@ void testAtlasProblems() {
     require(result.status == ParseStatus::Invalid && result.message.contains("two.png"), "a broken rectangle was not reported: " + result.message);
 
     require(parsed(plist(frame3("a", 0, 0, 8, 8), 3, ""))->textureName().empty(), "a texture name was invented");
-    require(parsed(plist(frame3("a", 0, 0, 8, 8), 3, "<key>realTextureFileName</key><string>real.png</string>"))->textureName() == "real.png", "realTextureFileName");
+    // The game ignores this one, and would look for sheet.png instead.
+    require(parsed(plist(frame3("a", 0, 0, 8, 8), 3, "<key>realTextureFileName</key><string>real.png</string>"))->textureName().empty(), "realTextureFileName");
     require(parsed("\xEF\xBB\xBF<!-- edited -->" + text)->frames().size() == 2, "a byte order mark or comment was rejected");
+    require(parseAtlas("<!-->" + text).status == ParseStatus::Incomplete, "an unfinished comment was accepted");
+    auto const signs = parseAtlas(plist("<key>a</key><dict><key>frame</key><string>{{+-1,0},{8,8}}</string><key>offset</key><string>{0,0}</string>"
+        "<key>sourceSize</key><string>{8,8}</string></dict>", 1));
+    require(signs.status == ParseStatus::Invalid, "a number with two signs was accepted");
 }
 
 void testAtlasChanges() {
