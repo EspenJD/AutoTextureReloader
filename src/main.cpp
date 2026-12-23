@@ -141,45 +141,76 @@ class $modify(AliasLookup, CCSpriteFrameCache) {
 
 // ---- Sprite sheets ---------------------------------------------------------
 
-// The plist which the game is loading right now.
-char const* g_loadingPlist = nullptr;
+// Texture Loader and other mods replace the functions which load a plist, and
+// may put frames into the cache themselves. The hooks below run before theirs,
+// so in the end the new frames are known no matter where they came from.
 
+/** A plist which the game is loading right now. */
 struct LoadingPlist {
-    char const* const previous = g_loadingPlist;
-    explicit LoadingPlist(char const* plist) { g_loadingPlist = plist; }
-    ~LoadingPlist() { g_loadingPlist = previous; }
+    static inline LoadingPlist* s_current = nullptr;
+
+    char const* const name;
+    LoadingPlist* const outer = std::exchange(s_current, this);
+    std::string const newest = FrameTable::newestName();
+    bool captured = false;
+
+    explicit LoadingPlist(char const* plist) : name(plist) {}
+    ~LoadingPlist() { s_current = outer; }
+
+    void capture(CCDictionary* dictionary, CCTexture2D* texture) {
+        // With texture packs, one name can stand for several plists. Those
+        // after the first are found when they are edited.
+        if (std::exchange(captured, true)) return;
+        guarded([&] { FrameTable::get().capture(dictionary, texture, name); });
+    }
+    void finish() {
+        if (!captured) guarded([&] { FrameTable::get().captureAdded(newest, name); });
+    }
+
+private:
+    void guarded(auto&& action) {
+        if (!g_lifetimesHooked || !name) return;
+        try { action(); }
+        catch (std::exception const& error) { log::error("Cannot follow changes to {}: {}", name, error.what()); }
+    }
 };
+
+void runEarly(auto& self) {
+    if (auto const done = self.setHookPriority("cocos2d::CCSpriteFrameCache::addSpriteFramesWithFile", Priority::VeryEarly); done.isErr())
+        log::warn("Sheets which other mods load may only be recognized by their image: {}", done.unwrapErr());
+}
 
 class $modify(SheetLoad, CCSpriteFrameCache) {
     void addSpriteFramesWithDictionary(CCDictionary* dictionary, CCTexture2D* texture) {
         geode::modifier::ModifyDerive<atr::NativeSheetLoad, CCSpriteFrameCache>::call(this, dictionary, texture);
-        if (!g_lifetimesHooked) return;
-        try {
-            FrameTable::get().capture(dictionary, texture, g_loadingPlist);
-        } catch (std::exception const& error) {
-            log::error("Cannot follow changes to {}: {}", g_loadingPlist, error.what());
-        }
+        if (auto const loading = LoadingPlist::s_current) loading->capture(dictionary, texture);
     }
 };
 
 // Geode identifies hooks by function name without the parameters, so every
 // overload needs a class of its own.
 class $modify(SheetFile, CCSpriteFrameCache) {
+    static void onModify(auto& self) { runEarly(self); }
     void addSpriteFramesWithFile(char const* plist) {
-        LoadingPlist const loading(plist);
+        LoadingPlist loading(plist);
         CCSpriteFrameCache::addSpriteFramesWithFile(plist);
+        loading.finish();
     }
 };
 class $modify(SheetFileWithImage, CCSpriteFrameCache) {
+    static void onModify(auto& self) { runEarly(self); }
     void addSpriteFramesWithFile(char const* plist, char const* image) {
-        LoadingPlist const loading(plist);
+        LoadingPlist loading(plist);
         CCSpriteFrameCache::addSpriteFramesWithFile(plist, image);
+        loading.finish();
     }
 };
 class $modify(SheetFileWithTexture, CCSpriteFrameCache) {
+    static void onModify(auto& self) { runEarly(self); }
     void addSpriteFramesWithFile(char const* plist, CCTexture2D* texture) {
-        LoadingPlist const loading(plist);
+        LoadingPlist loading(plist);
         CCSpriteFrameCache::addSpriteFramesWithFile(plist, texture);
+        loading.finish();
     }
 };
 

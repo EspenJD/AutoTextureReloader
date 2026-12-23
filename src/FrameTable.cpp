@@ -330,6 +330,57 @@ void FrameTable::capture(CCDictionary* dictionary, CCTexture2D* texture, char co
     if (cache->m_pSpriteFramesAliases && cache->m_pSpriteFramesAliases->count()) captureAliases(atlas, frames);
 }
 
+std::string FrameTable::newestName() {
+    auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+    auto const first = cache && cache->m_pSpriteFrames ? cache->m_pSpriteFrames->m_pElements : nullptr;
+    if (!first) return {};
+    // The hash table keeps its elements in the order in which they were added.
+    return static_cast<CCDictElement*>(ELMT_FROM_HH(first->hh.tbl, first->hh.tbl->tail))->getStrKey();
+}
+
+void FrameTable::captureAdded(std::string const& newest, char const* plist) {
+    auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+    if (!cache || !cache->m_pSpriteFrames) return;
+    auto element = cache->m_pSpriteFrames->m_pElements;
+    if (!newest.empty()) {
+        HASH_FIND(hh, cache->m_pSpriteFrames->m_pElements, newest.data(), static_cast<unsigned>(newest.size()), element);
+        // Without it, the frames are found when the plist is edited.
+        if (element) element = static_cast<CCDictElement*>(element->hh.next);
+    }
+    if (!element) return;
+    removeUnloaded();
+
+    Atlas* atlas = nullptr;
+    CCTexture2D* texture = nullptr;
+    std::vector<Atlas*> losers;
+    for (; element; element = static_cast<CCDictElement*>(element->hh.next)) {
+        auto const frame = static_cast<CCSpriteFrame*>(element->getObject());
+        if (!frame->m_pobTexture || m_slots[idOf(frame)].owner) continue;
+        if (!atlas) {
+            auto path = resolveResource(plist, false);
+            auto key = fileKey(path);
+            atlas = &m_atlases[key];
+            atlas->path = std::move(path);
+            atlas->key = std::move(key);
+            atlas->applied.reset();
+            // Frames of a texture pack come first. Others can follow, which
+            // belong to the game's own version of the plist.
+            texture = frame->m_pobTexture;
+        }
+        if (frame->m_pobTexture == texture) claim(*atlas, element->getStrKey(), frame, losers);
+    }
+    if (!atlas) return;
+    atlas->incomplete = true;
+    removeFrom(losers);
+    if (auto const aliases = cache->m_pSpriteFramesAliases) {
+        for (auto alias = aliases->m_pElements; alias; alias = static_cast<CCDictElement*>(alias->hh.next)) {
+            auto const target = geode::cast::typeinfo_cast<CCString*>(alias->getObject());
+            if (target && m_slots[findName(target->getCString())].owner == atlas)
+                captureAlias(*atlas, alias->getStrKey(), target->getCString(), true);
+        }
+    }
+}
+
 void FrameTable::captureAliases(Atlas& atlas, CCDictionary* frames) {
     for (auto element = frames->m_pElements; element; element = static_cast<CCDictElement*>(element->hh.next)) {
         auto const frame = geode::cast::typeinfo_cast<CCDictionary*>(element->getObject());

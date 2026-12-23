@@ -53,8 +53,8 @@ struct Atlas {
     std::vector<FrameId> frames, aliases;
     // The document whose contents are on screen. Unknown until the first edit.
     std::shared_ptr<AtlasDocument const> applied;
-    // The game removed some of the frames, and another mod can have loaded
-    // them again since; see FrameTable::adopt().
+    // There can be frames in the cache which are not listed here, because
+    // another mod loaded some of them; see FrameTable::adopt().
     bool incomplete = false;
 };
 
@@ -76,6 +76,10 @@ public:
 
     /** Record the frames which a native plist load has just added. */
     void capture(cocos2d::CCDictionary* dictionary, cocos2d::CCTexture2D* texture, char const* plist);
+    /** The name of the frame which was added to the frame cache last. */
+    static std::string newestName();
+    /** Record the frames which another mod added while a plist was loaded, all of those after the newest one of before. */
+    void captureAdded(std::string const& newest, char const* plist);
     /** Can be called by any thread, although Cocos only expects one. */
     void frameDeleted(cocos2d::CCSpriteFrame* frame);
 
