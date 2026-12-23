@@ -1347,6 +1347,53 @@ private:
         });
     }
 
+    void imagesOnOtherComputers() {
+        static Sheet sheet{"remote", 32, 32, {{"atr-remote", 0x7755AA, 0, 0, 10, 10}}};
+        static HANDLE pipe;
+        // Another computer would have to be reached over the network, and Windows
+        // would sign in to it. A pipe has the same kind of path and notices visitors.
+        auto const name = [](std::string const& image) {
+            auto text = plistText(sheet);
+            auto const own = "atr-scenarios/" + sheet.png().filename().string();
+            return text.replace(text.find(own), own.size(), image);
+        };
+        auto const visited = [] {
+            ConnectNamedPipe(pipe, nullptr);
+            return GetLastError() != ERROR_PIPE_LISTENING;
+        };
+        once([=, this] {
+            save(sheet);
+            load(sheet);
+            addSprite(sheet, "atr-remote");
+            pipe = CreateNamedPipeW(L"\\\\.\\pipe\\atr-remote.png", PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_NOWAIT, 1, 0, 0, 0, nullptr);
+            check(pipe != INVALID_HANDLE_VALUE && !visited(), "a pipe which notices visitors");
+            write(sheet.plist(), name("\\\\.\\pipe\\atr-remote.png"));
+        });
+        wait(250);
+        once([=] {
+            check(!visited(), "an image name in a plist never leads to another computer");
+            // An image with a new size compares the name in another place.
+            auto larger = sheet;
+            larger.width = 64;
+            write(sheet.png(), pngBytes(larger));
+            write(sheet.plist(), name("//./pipe/atr-remote.png"));
+        });
+        wait(250);
+        once([=] {
+            check(!visited(), "nor when its image gets another size");
+            sheet.width = 64;
+            sheet["atr-remote"].x = 40;
+            write(sheet.png(), pngBytes(sheet));
+            write(sheet.plist(), name(slashes(sheet.png())));
+        });
+        expect("a complete path inside of Resources is fine", [this] { return allShow(); });
+        once([this] {
+            CloseHandle(pipe);
+            removeSprites();
+            unload(sheet);
+        });
+    }
+
     void framesBeyondTheirImage() {
         static Sheet sheet{"beyond", 32, 32, {{"atr-inside", 0xBBDD22, 0, 0, 10, 10}}};
         // Some texture packs have such frames, and the game does not mind.
@@ -1448,6 +1495,7 @@ private:
         imagesLoadedInTheBackground();
         halvesWhichWaitForEachOther();
         sheetsUnloadedDuringAnEdit();
+        imagesOnOtherComputers();
         framesBeyondTheirImage();
         doubledResolution();
         translucentPixels();
