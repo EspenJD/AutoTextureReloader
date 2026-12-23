@@ -28,8 +28,8 @@ With this mod you put your editor next to the game and press save. Menus, levels
 |  |  |
 |---|---|
 | 🎨 **Images** | Repaint, replace, or resize a PNG. JPEG images work too. |
-| 🧩 **Sprite sheets** | Move, rotate, trim, add, remove, or rename frames in the PLIST. Formats 0–3 and aliases are supported. |
-| ⚡ **Fast** | On screen about 50 to 80 ms after saving, most of which is waiting for the editor to finish. |
+| 🧩 **Sprite sheets** | Move, rotate, trim, add, remove, or rename frames in the PLIST. Formats 0–3 are supported. |
+| ⚡ **Fast** | On screen about 50 to 80 ms after saving, or 130 ms if the image has a new size. Most of that is waiting for the editor to finish. |
 | 🪶 **No stutter** | Files are read, decoded, and compared in the background. Only what changed is updated. |
 | 🔗 **Pairs stay together** | Save a repacked PNG and its PLIST in either order. They are applied as one. |
 | 🛟 **Safe** | Unfinished or broken files change nothing. The last valid version stays on screen. |
@@ -79,7 +79,9 @@ Medians on one computer with a GeForce RTX 4080 SUPER, with 4000 sprites from th
 - **a frame is removed from a sheet:** sprites which show it become blank.
 - **a file is deleted:** nothing. The texture stays in the running game.
 - **a sheet is not loaded:** the game reads the new version when it next needs it.
+- **a sheet has aliases:** they are updated too. The game itself ignores aliases, but Texture Loader uses them.
 - **the editor saves in an unusual way:** overwriting, writing slowly, replacing through a temporary file, and deleting followed by creating all work.
+- **a file is damaged, or its contents do not match its name:** it is not applied, because the game could not load it either. The Geode log says why.
 
 </details>
 
@@ -92,7 +94,8 @@ Medians on one computer with a GeForce RTX 4080 SUPER, with 4000 sprites from th
 - When a PLIST switches to another image file, a sprite batch can only follow if all of its sprites do, because Cocos allows one texture per batch. Otherwise it keeps the old image and a warning is logged.
 - Images may have up to 256 MiB of decoded pixels, which is 8192×8192.
 - Changing the size of a large image makes the GPU driver allocate it again, and a sheet with thousands of visible sprites takes a few milliseconds to update. **Defer changes while playing** avoids both during an attempt.
-- This mod has not been tested together with other mods that replace textures.
+- PLIST files must be UTF-8. A JPEG needs its end marker, which a few programs leave out.
+- Tested together with Texture Loader, Extra High Quality, Async Load API, and Image Plus. Image Plus rounds translucent colors differently, so after an edit they can be one of 255 levels brighter or darker than when it loads the image itself.
 
 </details>
 
@@ -123,12 +126,12 @@ Sprites, batches, and frames keep using the same texture object and OpenGL textu
 
 ## Build
 
-You need Visual Studio 2022 with the C++ tools, LLVM (clang-cl), CMake, Ninja, the Geode CLI, and the Geode 6.1.0 SDK, with `GEODE_SDK` set to its folder. In an *x64 Native Tools* prompt:
+You need Visual Studio 2022 with the C++ tools, LLVM, CMake, Ninja, the Geode CLI, and the Geode 6.1.0 SDK, with `GEODE_SDK` set to its folder. `clang-cl`, `cmake`, `ninja`, and `geode` must be on your `PATH`. Open the *x64 Native Tools Command Prompt for VS 2022*, start `powershell` in it, and run:
 
 ```powershell
 cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release `
     -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl `
-    -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DFMT_MODULE=OFF
+    -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DFMT_MODULE=OFF -DATR_BUILD_TESTS=ON
 cmake --build build/release
 ctest --test-dir build/release --output-on-failure
 ```

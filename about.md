@@ -1,8 +1,8 @@
 # Auto Texture Reloader
 
-Save or replace a PNG or sprite-sheet PLIST inside Geometry Dash's `Resources` folder, and the sprites on screen update within a tenth of a second. Subfolders, resized images, and repacked sprite sheets are supported. JPEG images also work.
+Save or replace a PNG or sprite-sheet PLIST inside Geometry Dash's `Resources` folder, and the sprites on screen update about a tenth of a second later. Subfolders, resized images, and repacked sprite sheets are supported. JPEG images also work.
 
-PLIST edits can move, rotate, trim, add, remove, and rename frames or aliases. Save both the PNG and its PLIST when repacking a sheet. Edit the quality variant currently used by the game (`-hd` or `-uhd`, where present). A missing, unfinished, or invalid file keeps its last valid version visible.
+PLIST edits can move, rotate, trim, add, remove, and rename frames. Save both the PNG and its PLIST when repacking a sheet. Edit the quality variant currently used by the game (`-hd` or `-uhd`, where present). A missing, unfinished, or invalid file keeps its last valid version visible.
 
 Other PLIST files are read again when the game next loads them; running particle effects and animations are not rebuilt. Fonts, audio, and shaders are not handled.
 
