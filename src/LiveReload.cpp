@@ -528,7 +528,7 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
                 return fail(result.key, LoadStatus::Invalid, "its image must be inside the Resources folder", now);
             auto const loaded = texturesFrom(key);
             auto const next = loaded.empty()
-                ? CCTextureCache::sharedTextureCache()->addImage(toUtf8(path).c_str(), true) : loaded.front();
+                ? CCTextureCache::sharedTextureCache()->addImage(encodePath(path).c_str(), true) : loaded.front();
             if (!next) return fail(result.key, LoadStatus::Retry,
                 "its image " + toUtf8(path.filename()) + " cannot be loaded", now);
             texture = next;
@@ -601,7 +601,7 @@ std::filesystem::path LiveReload::imageOf(Atlas const& atlas, CCTexture2D* textu
 std::filesystem::path LiveReload::resolveImage(std::filesystem::path const& plist, std::string const& name) {
     // Without metadata Cocos uses the image next to the plist.
     if (name.empty()) return std::filesystem::path(plist).replace_extension(L".png");
-    auto const relative = fromUtf8(name);
+    auto const relative = decodePath(name);
     if (relative.is_absolute()) return relative;
     // Names are relative to the plist, except that the plists in icons/ name
     // their image as "icons/...".

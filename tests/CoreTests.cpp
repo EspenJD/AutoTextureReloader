@@ -189,6 +189,11 @@ void testPointerMap() {
 void testFileKeys() {
     require(fileKey(L"C:/Game/Resources/../Resources/Sheet-HD.PNG") == L"c:\\game\\resources\\sheet-hd.png", "path was not normalized");
     require(fileKey(L"C:\\\u00C6\u00D8\u00C5.png") == L"c:\\\u00E6\u00F8\u00E5.png", "non-ASCII letters were not folded");
+    // The game uses the ANSI code page of Windows, and mods use UTF-8.
+    require(decodePath("C:/Sp\xC3\xA5r/a.png") == L"C:/Sp\u00E5r/a.png", "a UTF-8 path was decoded wrongly");
+    if (GetACP() == 1252) require(decodePath("C:/Sp\xE5r/a.png") == L"C:/Sp\u00E5r/a.png"
+        && encodePath(L"C:/Sp\u00E5r/a.png") == "C:/Sp\xE5r/a.png", "an ANSI path was not understood");
+    require(decodePath("").empty() && encodePath("").empty(), "empty paths");
     require(isImageKey(L"a.png") && isImageKey(L"a.jpeg") && !isImageKey(L"a.png.tmp"), "image extensions");
     require(isInside(L"c:\\a\\b.png", L"c:\\a") && !isInside(L"c:\\ab\\b.png", L"c:\\a") && !isInside(L"c:\\a", L"c:\\a"), "isInside");
 }

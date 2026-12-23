@@ -25,6 +25,30 @@ inline FileKey fileKey(std::filesystem::path const& path) {
     return written == size ? key : text;
 }
 
+/**
+ * Decode a path which came from the game. Cocos builds paths in the ANSI code
+ * page of Windows, while mods often pass UTF-8.
+ */
+inline std::filesystem::path decodePath(std::string_view text) {
+    auto const decode = [text](UINT codePage, DWORD flags) {
+        auto const size = static_cast<int>(text.size());
+        std::wstring wide(text.size(), L'\0');
+        wide.resize(MultiByteToWideChar(codePage, flags, text.data(), size, wide.data(), size));
+        return wide;
+    };
+    auto const utf8 = decode(CP_UTF8, MB_ERR_INVALID_CHARS);
+    return utf8.empty() ? decode(CP_ACP, 0) : utf8;
+}
+
+/** Encode a path for the game, which opens files with ANSI functions. */
+inline std::string encodePath(std::filesystem::path const& path) {
+    auto const& wide = path.native();
+    auto const size = static_cast<int>(wide.size());
+    std::string text(wide.size() * 4, '\0');
+    text.resize(WideCharToMultiByte(CP_ACP, 0, wide.data(), size, text.data(), static_cast<int>(text.size()), nullptr, nullptr));
+    return text;
+}
+
 inline bool isPlistKey(std::wstring_view key) {
     return key.ends_with(L".plist");
 }

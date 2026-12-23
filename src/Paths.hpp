@@ -5,6 +5,7 @@
 #include <Geode/Geode.hpp>
 #include <filesystem>
 #include <string>
+#include <system_error>
 
 namespace atr {
 
@@ -14,9 +15,6 @@ inline std::filesystem::path resourcesDirectory() { return geode::dirs::getResou
 inline std::string toUtf8(std::filesystem::path const& path) {
     return geode::utils::string::wideToUtf8(path.native());
 }
-inline std::filesystem::path fromUtf8(std::string const& text) {
-    return geode::utils::string::utf8ToWide(text);
-}
 
 /**
  * The file which the game would open for a resource name. With exactName the
@@ -24,10 +22,19 @@ inline std::filesystem::path fromUtf8(std::string const& text) {
  * looked up, as for plists.
  */
 inline std::filesystem::path resolveResource(std::string const& name, bool exactName) {
-    auto path = fromUtf8(name);
-    if (path.is_absolute()) return path;
-    path = fromUtf8(cocos2d::CCFileUtils::sharedFileUtils()->fullPathForFilename(name.c_str(), exactName));
-    return path.is_absolute() ? path : gameDirectory() / path;
+    auto path = decodePath(name);
+    if (!path.is_absolute()) {
+        path = decodePath(std::string(cocos2d::CCFileUtils::sharedFileUtils()->fullPathForFilename(name.c_str(), exactName)));
+        if (!path.is_absolute()) path = gameDirectory() / path;
+    }
+    // The game can have been started through a link or a short name such as
+    // PROGRA~2, but changed files are reported below the real directory.
+    static auto const resources = fileKey(resourcesDirectory());
+    if (!isInside(fileKey(path), resources)) {
+        std::error_code error;
+        if (auto real = std::filesystem::weakly_canonical(path, error); !error) return real;
+    }
+    return path;
 }
 
 }
