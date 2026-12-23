@@ -1350,6 +1350,7 @@ private:
     void imagesOnOtherComputers() {
         static Sheet sheet{"remote", 32, 32, {{"atr-remote", 0x7755AA, 0, 0, 10, 10}}};
         static HANDLE pipe;
+        static auto const file = fmt::format("atr-remote-{}.png", GetCurrentProcessId());
         // Another computer would have to be reached over the network, and Windows
         // would sign in to it. A pipe has the same kind of path and notices visitors.
         auto const name = [](std::string const& image) {
@@ -1365,9 +1366,9 @@ private:
             save(sheet);
             load(sheet);
             addSprite(sheet, "atr-remote");
-            pipe = CreateNamedPipeW(L"\\\\.\\pipe\\atr-remote.png", PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_NOWAIT, 1, 0, 0, 0, nullptr);
+            pipe = CreateNamedPipeA(("\\\\.\\pipe\\" + file).c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_NOWAIT, 1, 0, 0, 0, nullptr);
             check(pipe != INVALID_HANDLE_VALUE && !visited(), "a pipe which notices visitors");
-            write(sheet.plist(), name("\\\\.\\pipe\\atr-remote.png"));
+            write(sheet.plist(), name("\\\\.\\pipe\\" + file));
         });
         wait(250);
         once([=] {
@@ -1376,7 +1377,7 @@ private:
             auto larger = sheet;
             larger.width = 64;
             write(sheet.png(), pngBytes(larger));
-            write(sheet.plist(), name("//./pipe/atr-remote.png"));
+            write(sheet.plist(), name("//./pipe/" + file));
         });
         wait(250);
         once([=] {
