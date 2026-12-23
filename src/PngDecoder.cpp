@@ -174,8 +174,11 @@ PngDecoder::Status PngDecoder::decode(std::string_view encoded, Header const& he
     std::size_t const width = header.width, height = header.height, stride = width * 4;
     auto const filtered = buffer + headStart(header.width);
     // This also verifies the checksum of the pixels.
-    if (libdeflate_zlib_decompress(m_decompressor, compressed.data(), compressed.size(),
-            filtered, (stride + 1) * height, nullptr) != LIBDEFLATE_SUCCESS) return Status::Damaged;
+    auto const result = libdeflate_zlib_decompress(m_decompressor, compressed.data(), compressed.size(),
+        filtered, (stride + 1) * height, nullptr);
+    // The game and Windows ignore data after the last row.
+    if (result == LIBDEFLATE_INSUFFICIENT_SPACE) return Status::Unsupported;
+    if (result != LIBDEFLATE_SUCCESS) return Status::Damaged;
 
     std::vector<unsigned char> const zero(stride);
     auto const source = [&](std::size_t y) { return filtered + y * (stride + 1); };

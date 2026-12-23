@@ -22,7 +22,7 @@ CPMAddPackage(
     GITHUB_REPOSITORY ebiggers/libdeflate
     GIT_TAG v1.25
     OPTIONS "LIBDEFLATE_BUILD_SHARED_LIB OFF" "LIBDEFLATE_BUILD_GZIP OFF"
-        "LIBDEFLATE_COMPRESSION_SUPPORT OFF" "LIBDEFLATE_GZIP_SUPPORT OFF")
+        "LIBDEFLATE_COMPRESSION_SUPPORT OFF")
 
 # Everything which does not depend on the game: files, parsing and decoding.
 set(ATR_CORE_SOURCES

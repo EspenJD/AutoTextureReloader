@@ -157,6 +157,8 @@ ImageResult ReloadWorker::loadImage(ReloadJob const& job, ImageDecoder& decoder,
         auto const read = readFile(request.path, bytes, version);
         if (read != ReadStatus::Ok) return {statusOf(read), "image is busy or empty", {}, {}, false};
         if (!current(job.id)) return result;
+        if (auto const format = unexpectedFormat(request.path.native(), bytes)) return {LoadStatus::Invalid,
+            std::string("it contains a ") + format + " image, which the game cannot load from a file with this name", {}, {}, false};
         // Another owner means that the game thread still uses that buffer.
         if (!m_last || m_last.use_count() != 1) m_last = std::make_shared<DecodedImage>();
         m_last->grid.reset();

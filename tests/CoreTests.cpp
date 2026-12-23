@@ -355,12 +355,40 @@ void testPngFilters() {
     }
     require(decoder.decode(png(pixels, 6, 6, [](unsigned y) { return y == 3 ? 4u : 0u; }), false, 4096, image).status == DecodeStatus::Ok, "single filter");
     // Another color type takes the other path: a 1x1 gray PNG.
-    std::string gray("\x89PNG\r\n\x1a\n", 8);
-    appendChunk(gray, "IHDR", std::string("\0\0\0\1\0\0\0\1\x08\0\0\0\0", 13));
-    appendChunk(gray, "IDAT", std::string("\x78\x01\x01\x02\x00\xFD\xFF\x00\x80\x00\x82\x00\x81", 13));
-    appendChunk(gray, "IEND", "");
+    auto const grayPng = [](std::string const& extra) {
+        std::string gray("\x89PNG\r\n\x1a\n", 8);
+        appendChunk(gray, "IHDR", std::string("\0\0\0\1\0\0\0\1\x08\0\0\0\0", 13));
+        if (!extra.empty()) appendChunk(gray, extra, "data");
+        appendChunk(gray, "IDAT", std::string("\x78\x01\x01\x02\x00\xFD\xFF\x00\x80\x00\x82\x00\x81", 13));
+        appendChunk(gray, "IEND", "");
+        return gray;
+    };
+    auto const gray = grayPng("");
     require(decoder.decode(gray, false, 4096, image).status == DecodeStatus::Ok && image.width == 1
         && image.pixels[0] == 0x80 && image.pixels[2] == 0x80 && image.pixels[3] == 0xFF, "a gray PNG was decoded wrongly");
+    // Windows would show most of these, but the game does not load them.
+    for (auto at = gray.find("IHDR"); at < gray.size(); ++at) for (int bit = 0; bit < 8; ++bit) {
+        auto damaged = gray;
+        damaged[at] ^= static_cast<char>(1 << bit);
+        auto const status = decoder.decode(damaged, false, 4096, image).status;
+        require(status != DecodeStatus::Ok, "a gray PNG with a wrong bit at " + std::to_string(at) + " was accepted");
+    }
+    require(decoder.decode(grayPng("teSt"), false, 4096, image).status == DecodeStatus::Ok, "an optional unknown chunk was refused");
+    require(decoder.decode(grayPng("TeSt"), false, 4096, image).status != DecodeStatus::Ok, "a required unknown chunk was ignored");
+
+    // One row more than the header announces.
+    auto surplus = png(pattern(6, 7), 6, 7), expected = png(pattern(6, 6), 6, 6);
+    std::string header = surplus.substr(16, 13), fixed("\x89PNG\r\n\x1a\n", 8);
+    header[7] = 6;
+    appendChunk(fixed, "IHDR", header);
+    fixed += surplus.substr(33);
+    require(decoder.decode(fixed, false, 4096, image).status == DecodeStatus::Ok && image.height == 6
+        && !std::memcmp(image.pixels.get(), pattern(6, 6).data(), 6 * 6 * 4), "data after the last row was not ignored");
+
+    std::string_view const jpeg = "\xFF\xD8\xFF";
+    require(unexpectedFormat(L"a\\b.png", jpeg) && unexpectedFormat(L"a\\b.PNG", jpeg) && unexpectedFormat(L"b.jpg", gray)
+        && unexpectedFormat(L"b.jpeg", gray), "contents which do not match the name were accepted");
+    require(!unexpectedFormat(L"b.png", gray) && !unexpectedFormat(L"b.jpg", jpeg) && !unexpectedFormat(L"b.png", ""), "matching contents were refused");
 }
 
 void testChangedAreas() {

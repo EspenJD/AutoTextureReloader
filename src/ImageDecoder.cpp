@@ -1,5 +1,7 @@
 #include "ImageDecoder.hpp"
 
+#include <libdeflate.h>
+
 #include <Windows.h>
 #include <objbase.h>
 #include <wincodec.h>
@@ -107,25 +109,39 @@ DecodeResult prepare(DecodedImage& image, unsigned width, unsigned height, std::
 
 unsigned tilesAcross(unsigned pixels) { return (pixels + TileGrid::kTile - 1) / TileGrid::kTile; }
 
+constexpr std::string_view kPng("\x89PNG\r\n\x1a\n", 8), kJpeg("\xFF\xD8");
+
 } // namespace
 
+char const* unexpectedFormat(std::wstring_view path, std::string_view encoded) {
+    auto const dot = path.rfind(L'.');
+    auto const wantsPng = dot != path.npos && path.size() - dot == 4 && (path[dot + 1] | 32) == L'p';
+    if (wantsPng) return encoded.starts_with(kJpeg) ? "JPEG" : nullptr;
+    return encoded.starts_with(kPng) ? "PNG" : nullptr;
+}
+
 bool isCompleteImage(std::string_view encoded) {
-    constexpr std::string_view png("\x89PNG\r\n\x1a\n", 8);
-    if (encoded.starts_with(png)) {
+    if (encoded.starts_with(kPng)) {
         // Walk the chunks: a partial file ends inside one, or has unwritten
         // data where the next should start.
-        std::size_t at = png.size();
+        std::size_t at = kPng.size();
         while (encoded.size() - at >= 12) {
             std::size_t const length = bigEndian(encoded.data() + at);
             auto const type = encoded.substr(at + 4, 4);
             if (encoded.size() - at - 12 < length) return false;
-            if (type == "IEND") return true;
             if (!std::ranges::all_of(type, [](char c) { return (c | 32) >= 'a' && (c | 32) <= 'z'; })) return false;
+            // An upper case letter marks what an image needs. Like the game,
+            // refuse it when it is damaged or unknown; Windows would show it.
+            if (!(type[0] & 32)) {
+                if (type != "IHDR" && type != "PLTE" && type != "IDAT" && type != "IEND") return false;
+                if (libdeflate_crc32(0, type.data(), length + 4) != bigEndian(type.data() + 4 + length)) return false;
+            }
+            if (type == "IEND") return true;
             at += length + 12;
         }
         return false;
     }
-    if (encoded.starts_with("\xFF\xD8")) {
+    if (encoded.starts_with(kJpeg)) {
         // Skip whole segments, because a thumbnail inside one is a JPEG too.
         for (std::size_t at = 2; encoded.size() - at >= 2;) {
             auto const marker = static_cast<unsigned char>(encoded[at + 1]);
@@ -251,7 +267,7 @@ ImageDecoder::~ImageDecoder() {
 
 DecodeResult ImageDecoder::decode(std::string_view encoded, bool premultiplied, unsigned maxSize, DecodedImage& image) {
     image.grid.reset();
-    if (!isCompleteImage(encoded)) return {DecodeStatus::Incomplete, "image file is incomplete"};
+    if (!isCompleteImage(encoded)) return kDamaged;
     DecodeResult result;
     auto const header = PngDecoder::readHeader(encoded);
     auto status = header.status;

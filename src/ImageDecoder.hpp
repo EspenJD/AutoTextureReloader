@@ -76,8 +76,14 @@ private:
     bool m_initialized = false;
 };
 
-/** False while a PNG or JPEG file is still being written. */
+/** False while a PNG or JPEG file is still being written, or when a PNG is damaged. */
 bool isCompleteImage(std::string_view encoded);
+
+/**
+ * The game chooses its decoder by the file's extension. Returns the format of
+ * the contents if that decoder would refuse them, or null.
+ */
+char const* unexpectedFormat(std::wstring_view path, std::string_view encoded);
 
 /** Apply premultiplication if requested and hash the tiles in the same pass. */
 std::shared_ptr<TileGrid const> finishPixels(unsigned char* pixels, unsigned width, unsigned height, bool premultiply);
