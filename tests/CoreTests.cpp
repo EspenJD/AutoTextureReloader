@@ -287,7 +287,7 @@ void testUnusualXml() {
     auto const named = [&](std::string const& value) { return parsed(plist(frames, 3, "<key>textureFileName</key><string>" + value + "</string>"))->textureName(); };
     require(named("she<!-- </string> -->et.png") == "sheet.png", "a comment inside of a text");
     require(named("<![CDATA[a&b<c>.png]]>!") == "a&b<c>.png!", "a CDATA section");
-    require(named("&#230;&#xE6;&#x1F600;&lt;&gt;&quot;&apos;") == "\xC3\xA6\xC3\xA6\xF0\x9F\x98\x80<>\"'", "character references");
+    require(named("&#230;&#xE6;&#256;&#x1F600;&lt;&gt;&quot;&apos;") == "\xC3\xA6\xC3\xA6\xC4\x80\xF0\x9F\x98\x80<>\"'", "character references");
     for (std::string const wrong : {"&#xD800;", "&#0;", "&#x110000;", "&#12x;", "&unknown;", "&amp"})
         require(status(plist(frames, 3, "<key>textureFileName</key><string>" + wrong + "</string>")) == ParseStatus::Incomplete, wrong + " was accepted");
 
@@ -308,6 +308,9 @@ void testUnusualXml() {
     declared.replace(declared.find("<!DOCTYPE"), declared.find('>', declared.find("<!DOCTYPE")) + 1 - declared.find("<!DOCTYPE"),
         "<!DOCTYPE plist [ <!ENTITY a \"]>\"> ]>");
     require(status(declared) == ParseStatus::Ok, "a DOCTYPE with declarations was refused");
+    auto unmatched = text;
+    unmatched.replace(unmatched.find("</string>"), 9, "</strong>");
+    require(status(unmatched) == ParseStatus::Incomplete, "another closing name was accepted");
     require(status(text + "<!-- end -->\n") == ParseStatus::Ok && status(text + "<plist/>") == ParseStatus::Incomplete
         && status(text + "x") == ParseStatus::Incomplete, "the end of the file");
 }
@@ -323,10 +326,16 @@ void testUnusualAtlases() {
         require(status(old(wrong)) == ParseStatus::Invalid, "\"" + wrong + "\" was accepted as a frame");
     require(status(old("{{0,0},{8,8}}", "{1,2}x")) == ParseStatus::Invalid, "text after an offset was accepted");
     require(!parsed(old("{{0,0},{8,8}}", "{0,0}", 1, "<key>rotated</key><true/>"))->frames()[0].geometry.rotated, "format 1 has no rotation");
-    require(status(plist("<key>a</key><dict><key>x</key><integer>3x</integer></dict>", 0)) == ParseStatus::Invalid, "3x was accepted as a number");
-    require(status(plist("<key></key><dict/>")) == ParseStatus::Invalid, "a frame without a name was accepted");
-    auto fraction = plist(frame3("a", 0, 0, 8, 8));
-    fraction.replace(fraction.find("<integer>3<"), 11, "<integer>2.5<");
+    auto const oldest = [&](std::string const& x) {
+        std::string values = "<key>x</key><integer>" + x + "</integer>";
+        for (std::string const key : {"y", "width", "height", "offsetX", "offsetY", "originalWidth", "originalHeight"})
+            values += "<key>" + key + "</key><integer>4</integer>";
+        return status(plist("<key>a</key><dict>" + values + "</dict>", 0));
+    };
+    require(oldest("3") == ParseStatus::Ok && oldest("3x") == ParseStatus::Invalid, "3x was accepted as a number");
+    require(status(plist(frame3("", 0, 0, 8, 8))) == ParseStatus::Invalid, "a frame without a name was accepted");
+    auto fraction = old("{{0,0},{8,8}}", "{0,0}", 2);
+    fraction.replace(fraction.find("<integer>2<"), 11, "<integer>2.5<");
     require(status(fraction) == ParseStatus::Invalid, "format 2.5 was accepted");
 
     // The metadata can come first, and other values can look like it.
@@ -468,6 +477,8 @@ void testPngFilters() {
     using namespace std::string_literals;
     require(decoder.decode(pngOf("\0abcd\0efgh"s, 2, 1, 100, true), false, 4096, image).status == DecodeStatus::Ok
         && !std::memcmp(image.pixels.get(), "abcdefgh", 8), "an interlaced image was decoded wrongly");
+    require(decoder.decode(pngOf("\0abcd\0efgh\0ijkl\0mnop"s, 1, 4, 100, true), false, 4096, image).status == DecodeStatus::Ok
+        && !std::memcmp(image.pixels.get(), "abcdijklefghmnop", 16), "an interlaced image was decoded in the wrong order");
 
     // An animated image has more chunks, and its first picture is an ordinary image.
     auto const first = pattern(7, 3);
@@ -538,7 +549,7 @@ void testChangedAreas() {
     require(changedAreas(plain.get(), *grid(256, 128, {{0, 0}, {1, 1}})) == Areas{{0, 0, 64, 64}, {64, 64, 64, 64}}, "areas in different columns");
     require(changedAreas(plain.get(), *grid(256, 128, {{1, 0}, {1, 1}})) == Areas{{64, 0, 64, 128}}, "areas below each other");
     require(changedAreas(plain.get(), *grid(256, 128, {{0, 0}, {2, 0}, {1, 1}, {3, 1}, {0, 1}})) == Areas{{0, 0, 256, 128}}, "many areas");
-    require(changedAreas(plain.get(), *grid(250, 120, {})) == Areas{{0, 0, 250, 120}}, "another size with equally many tiles");
+    require(changedAreas(plain.get(), *grid(255, 128, {})) == Areas{{0, 0, 255, 128}}, "another size with equally many tiles");
     require(changedAreas(plain.get(), *grid(256, 128, {}, true)) == Areas{{0, 0, 256, 128}}, "another kind of alpha");
 
     Pixels pixels = pattern(1024, 1024);
@@ -636,16 +647,24 @@ bool setReparsePoint(fs::path const& directory, DWORD tag) {
 void testWatcherInSynchronizedFolders() {
     TemporaryDirectory directory;
     fs::create_directories(directory.path / "cloud");
+    auto const old = directory.path / "cloud" / "old.png";
+    write(old, "x");
     // Bit 28 marks a tag which can be set on a directory with files in it.
     if (!setReparsePoint(directory.path / "cloud", 0x10000123)) return;
+    // Following this link would never end.
+    std::system(("mklink /J \"" + (directory.path / "loop").string() + "\" \"" + directory.path.string() + "\" >nul").c_str());
+    require(fs::exists(directory.path / "loop" / "cloud"), "cannot create a link");
     DirectoryWatcher watcher(directory.path, 20ms);
     watcher.waitUntilReady();
+    write(old, "yy");
+    auto const known = collect(watcher, [&](auto const& found) { return eventFor(found, old); });
+    require(eventFor(known, old) && !eventFor(known, old)->structural, "a synchronized folder was not searched at the start");
     write(directory.path / "cloud" / "a.png", "x");
     auto const events = collect(watcher, [&](auto const& found) { return eventFor(found, directory.path / "cloud" / "a.png"); });
     require(eventFor(events, directory.path / "cloud" / "a.png"), "a file in a synchronized folder was missed");
     // A rescan which overlooks the folder would report its files as gone or new.
     auto const later = collect(watcher, [](auto&) { return false; }, 200ms);
-    require(std::ranges::none_of(later, &FileEvent::structural), "a synchronized folder was not searched");
+    require(std::ranges::none_of(later, &FileEvent::structural), "files were found again, perhaps through a link");
     write(directory.path / "cloud" / "a.png", "yy");
     auto const edit = collect(watcher, [&](auto const& found) { return eventFor(found, directory.path / "cloud" / "a.png"); });
     require(eventFor(edit, directory.path / "cloud" / "a.png") && !eventFor(edit, directory.path / "cloud" / "a.png")->structural,
