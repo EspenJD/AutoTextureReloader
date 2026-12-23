@@ -90,16 +90,8 @@ unsigned char filtered(unsigned type, Pixels const& pixels, unsigned width, unsi
     return static_cast<unsigned char>(at(column, row) - predicted[type]);
 }
 
-/** An uncompressed RGBA PNG. filterOf chooses each row's filter, and chunk the size of its data chunks. */
-std::string png(Pixels const& pixels, unsigned width, unsigned height,
-    std::function<unsigned(unsigned)> const& filterOf = {}, std::size_t chunk = ~std::size_t(0)) {
-    std::string raw;
-    for (unsigned y = 0; y < height; ++y) {
-        auto const filter = filterOf ? filterOf(y) : 0;
-        raw += static_cast<char>(filter);
-        if (filter) for (unsigned x = 0; x < width * 4; ++x) raw += static_cast<char>(filtered(filter, pixels, width, x, y));
-        else raw.append(reinterpret_cast<char const*>(pixels.data()) + std::size_t(y) * width * 4, std::size_t(width) * 4);
-    }
+/** An RGBA PNG with any filtered rows, which are not compressed. */
+std::string pngOf(std::string const& raw, unsigned width, unsigned height, std::size_t chunk = ~std::size_t(0), bool interlaced = false) {
     std::string deflated = "\x78\x01";
     for (std::size_t at = 0; at < raw.size();) {
         auto const size = std::min<std::size_t>(raw.size() - at, 65535);
@@ -118,13 +110,27 @@ std::string png(Pixels const& pixels, unsigned width, unsigned height,
     std::string header;
     appendBig(header, width);
     appendBig(header, height);
-    header += std::string("\x08\x06\x00\x00\x00", 5);
+    header += std::string("\x08\x06\x00\x00", 4);
+    header += static_cast<char>(interlaced);
     std::string file("\x89PNG\r\n\x1a\n", 8);
     appendChunk(file, "IHDR", header);
     for (std::size_t at = 0; at < deflated.size(); at += std::min(chunk, deflated.size() - at))
         appendChunk(file, "IDAT", deflated.substr(at, chunk));
     appendChunk(file, "IEND", "");
     return file;
+}
+
+/** The PNG of an image. filterOf chooses each row's filter, and chunk the size of its data chunks. */
+std::string png(Pixels const& pixels, unsigned width, unsigned height,
+    std::function<unsigned(unsigned)> const& filterOf = {}, std::size_t chunk = ~std::size_t(0)) {
+    std::string raw;
+    for (unsigned y = 0; y < height; ++y) {
+        auto const filter = filterOf ? filterOf(y) : 0;
+        raw += static_cast<char>(filter);
+        if (filter) for (unsigned x = 0; x < width * 4; ++x) raw += static_cast<char>(filtered(filter, pixels, width, x, y));
+        else raw.append(reinterpret_cast<char const*>(pixels.data()) + std::size_t(y) * width * 4, std::size_t(width) * 4);
+    }
+    return pngOf(raw, width, height, chunk);
 }
 
 // ---- Plists ----------------------------------------------------------------
@@ -275,6 +281,67 @@ void testAtlasProblems() {
     require(signs.status == ParseStatus::Invalid, "a number with two signs was accepted");
 }
 
+void testUnusualXml() {
+    auto const status = [](std::string const& text) { return parseAtlas(text).status; };
+    auto const frames = frame3("a", 0, 0, 8, 8);
+    auto const named = [&](std::string const& value) { return parsed(plist(frames, 3, "<key>textureFileName</key><string>" + value + "</string>"))->textureName(); };
+    require(named("she<!-- </string> -->et.png") == "sheet.png", "a comment inside of a text");
+    require(named("<![CDATA[a&b<c>.png]]>!") == "a&b<c>.png!", "a CDATA section");
+    require(named("&#230;&#xE6;&#x1F600;&lt;&gt;&quot;&apos;") == "\xC3\xA6\xC3\xA6\xF0\x9F\x98\x80<>\"'", "character references");
+    for (std::string const wrong : {"&#xD800;", "&#0;", "&#x110000;", "&#12x;", "&unknown;", "&amp"})
+        require(status(plist(frames, 3, "<key>textureFileName</key><string>" + wrong + "</string>")) == ParseStatus::Incomplete, wrong + " was accepted");
+
+    // Values which are of no interest still have to be well formed.
+    auto const extra = [&](std::string const& value) { return plist(frames, 3, "<key>other</key>" + value); };
+    for (std::string const fine : {"<array><!-- </array> --><string>x</string></array>", "<string><![CDATA[</string>]]></string>",
+             "<string><?x </string> ?></string>", "<a b='</a>' c=\">\"><d/></a>", "<dict/>"})
+        require(status(extra(fine)) == ParseStatus::Ok, fine + " was refused");
+    for (std::string const wrong : {"<array><dict></array></dict>", "<string>x</key>", "<array><b><c></b></array>", "<a <b/>"})
+        require(status(extra(wrong)) == ParseStatus::Incomplete, wrong + " was accepted");
+    std::string deep;
+    for (int i = 0; i < 200'000; ++i) deep += "<array>";
+    require(status(extra(deep)) == ParseStatus::Incomplete, "endless nesting was accepted");
+    require(status(extra("<string>" + std::string(3, '\0') + "</string>")) == ParseStatus::Incomplete, "unwritten data inside of a value was accepted");
+
+    auto const text = plist(frames);
+    auto declared = text;
+    declared.replace(declared.find("<!DOCTYPE"), declared.find('>', declared.find("<!DOCTYPE")) + 1 - declared.find("<!DOCTYPE"),
+        "<!DOCTYPE plist [ <!ENTITY a \"]>\"> ]>");
+    require(status(declared) == ParseStatus::Ok, "a DOCTYPE with declarations was refused");
+    require(status(text + "<!-- end -->\n") == ParseStatus::Ok && status(text + "<plist/>") == ParseStatus::Incomplete
+        && status(text + "x") == ParseStatus::Incomplete, "the end of the file");
+}
+
+void testUnusualAtlases() {
+    auto const status = [](std::string const& text) { return parseAtlas(text).status; };
+    auto const old = [](std::string const& frame, std::string const& offset = "{0,0}", int format = 1, std::string const& more = "") {
+        return plist("<key>a</key><dict><key>frame</key><string>" + frame + "</string><key>offset</key><string>" + offset
+            + "</string><key>sourceSize</key><string>{8,8}</string>" + more + "</dict>", format);
+    };
+    require(parsed(old(" { { 1 , 2 } , { 3 , 4 } } "))->frames()[0].geometry == FrameGeometry{1, 2, 3, 4, 0, 0, 8, 8, false}, "spaces between numbers");
+    for (std::string const wrong : {"{{1,2},{3,4}}}", "{{1,2},{3,4}", "{{inf,0},{8,8}}", "{{nan,0},{8,8}}", "{{0,0},{-8,8}}", "{{0,0},{8,-8}}", "{{-1,0},{8,8}}", "{{1e99,0},{8,8}}", ""})
+        require(status(old(wrong)) == ParseStatus::Invalid, "\"" + wrong + "\" was accepted as a frame");
+    require(status(old("{{0,0},{8,8}}", "{1,2}x")) == ParseStatus::Invalid, "text after an offset was accepted");
+    require(!parsed(old("{{0,0},{8,8}}", "{0,0}", 1, "<key>rotated</key><true/>"))->frames()[0].geometry.rotated, "format 1 has no rotation");
+    require(status(plist("<key>a</key><dict><key>x</key><integer>3x</integer></dict>", 0)) == ParseStatus::Invalid, "3x was accepted as a number");
+    require(status(plist("<key></key><dict/>")) == ParseStatus::Invalid, "a frame without a name was accepted");
+    auto fraction = plist(frame3("a", 0, 0, 8, 8));
+    fraction.replace(fraction.find("<integer>3<"), 11, "<integer>2.5<");
+    require(status(fraction) == ParseStatus::Invalid, "format 2.5 was accepted");
+
+    // The metadata can come first, and other values can look like it.
+    auto misleading = old("{{1,2},{3,4}}");
+    misleading.insert(misleading.rfind("</dict>"), "<key>other</key><dict><key>format</key><integer>3</integer></dict>");
+    require(parsed(misleading)->frames()[0].geometry.width == 3, "the format was taken from another dictionary");
+
+    std::string const alias = "<key>aliases</key><array><string>x</string><string></string><string>b</string></array>";
+    // The repeated frame moves the ones after it to other positions.
+    auto const aliased = parsed(plist(frame3("twice", 0, 0, 8, 8) + frame3("twice", 0, 0, 8, 8) + frame3("a", 8, 0, 8, 8, alias) + frame3("b", 16, 0, 8, 8)));
+    require(aliased->frames().size() == 3 && aliased->aliases().size() == 1 && aliased->name(aliased->aliases()[0]) == "x"
+        && &aliased->frames()[aliased->aliases()[0].frame] == aliased->find("a"), "an alias of a frame after a repeated one");
+    require(parsed(plist(frame3("a", 0, 0, 8, 8) + frame3("empty", 5000, 5000, 0, 0)))->requiredWidth() == 8, "an empty frame needs room");
+}
+
 void testAtlasChanges() {
     auto const names = [](AtlasDocument const& document, std::vector<std::uint32_t> const& indices) {
         std::set<std::string> result;
@@ -315,6 +382,12 @@ void testDecoding() {
         require(image.pixels[i] == expected, "premultiplied pixel " + std::to_string(i / 4));
     }
     require(decoder.decode(file, false, 128, image).status == DecodeStatus::Invalid, "an oversized image was accepted");
+    require(decoder.decode(pngOf("", 16000, 16000), false, 65536, image).status == DecodeStatus::Invalid, "an image which needs a gigabyte was accepted");
+    // The rest of a row, after the groups of four pixels.
+    auto const narrow = pattern(7, 3);
+    require(decoder.decode(png(narrow, 7, 3), true, 4096, image).status == DecodeStatus::Ok, "narrow image");
+    for (std::size_t i = 0; i < narrow.size(); ++i)
+        require(image.pixels[i] == ((i & 3) == 3 ? narrow[i] : (narrow[i] * (narrow[i | 3] + 1)) >> 8), "premultiplied pixel of a narrow image");
     // A JPEG whose thumbnail is complete before the picture itself.
     using namespace std::string_literals;
     auto const start = "\xFF\xD8\xFF\xE1\x00\x0A" "ab\xFF\xD8xx\xFF\xD9\xFF\xDA\x00\x04" "cd" "p\xFF\x00p\xFF\xD0p"s;
@@ -379,6 +452,33 @@ void testPngFilters() {
     require(decoder.decode(grayPng("teSt"), false, 4096, image).status == DecodeStatus::Ok, "an optional unknown chunk was refused");
     require(decoder.decode(grayPng("TeSt"), false, 4096, image).status != DecodeStatus::Ok, "a required unknown chunk was ignored");
 
+    require(decoder.decode(grayPng("1eSt"), false, 4096, image).status != DecodeStatus::Ok, "a chunk without a proper name was accepted");
+    DecodedImage unused;
+    require(decoder.decode(gray, false, 0, unused).status == DecodeStatus::Invalid, "an oversized gray image was accepted");
+
+    // Complete files whose contents make no sense, some of them in rows which are decoded together.
+    std::string const row(8, 'x');
+    for (int bad = 0; bad < 6; ++bad) {
+        std::string raw;
+        for (int y = 0; y < 6; ++y) raw += (y == bad ? '\x05' : '\x01') + row;
+        require(decoder.decode(pngOf(raw, 2, 6), false, 4096, image).status == DecodeStatus::Incomplete, "an unknown filter was accepted");
+    }
+    require(decoder.decode(pngOf('\0' + row, 2, 2), false, 4096, image).status == DecodeStatus::Incomplete, "a missing row was not noticed");
+    // An interlaced image has other rows: here each pixel is one.
+    using namespace std::string_literals;
+    require(decoder.decode(pngOf("\0abcd\0efgh"s, 2, 1, 100, true), false, 4096, image).status == DecodeStatus::Ok
+        && !std::memcmp(image.pixels.get(), "abcdefgh", 8), "an interlaced image was decoded wrongly");
+
+    // An animated image has more chunks, and its first picture is an ordinary image.
+    auto const first = pattern(7, 3);
+    std::string animated = png(first, 7, 3);
+    std::string control, more;
+    appendChunk(control, "acTL", "\0\0\0\2\0\0\0\0"s);
+    appendChunk(more, "fdAT", "\0\0\0\1 other pixels"s);
+    animated.insert(animated.size() - 12, more).insert(33, control);
+    require(decoder.decode(animated, false, 4096, image).status == DecodeStatus::Ok
+        && !std::memcmp(image.pixels.get(), first.data(), first.size()), "an animated image was decoded wrongly");
+
     // One row more than the header announces.
     auto surplus = png(pattern(6, 7), 6, 7), expected = png(pattern(6, 6), 6, 6);
     std::string header = surplus.substr(16, 13), fixed("\x89PNG\r\n\x1a\n", 8);
@@ -426,6 +526,21 @@ void testChangedAreas() {
             require(result == pixels, "the changed areas do not contain every change");
         }
     }
+    // Areas which are next to each other without being one rectangle.
+    auto const grid = [](unsigned width, unsigned height, std::set<std::pair<unsigned, unsigned>> const& changed, bool premultiplied = false) {
+        Pixels pixels(std::size_t(width) * height * 4, 255);
+        for (auto const& [column, row] : changed) pixels[(std::size_t(row) * 64 * width + column * 64) * 4] = 0;
+        return finishPixels(pixels.data(), width, height, premultiplied);
+    };
+    auto const plain = grid(256, 128, {});
+    using Areas = std::vector<PixelRect>;
+    require(changedAreas(plain.get(), *grid(256, 128, {{0, 0}, {1, 0}, {0, 1}})) == Areas{{0, 0, 128, 64}, {0, 64, 64, 64}}, "areas of different widths");
+    require(changedAreas(plain.get(), *grid(256, 128, {{0, 0}, {1, 1}})) == Areas{{0, 0, 64, 64}, {64, 64, 64, 64}}, "areas in different columns");
+    require(changedAreas(plain.get(), *grid(256, 128, {{1, 0}, {1, 1}})) == Areas{{64, 0, 64, 128}}, "areas below each other");
+    require(changedAreas(plain.get(), *grid(256, 128, {{0, 0}, {2, 0}, {1, 1}, {3, 1}, {0, 1}})) == Areas{{0, 0, 256, 128}}, "many areas");
+    require(changedAreas(plain.get(), *grid(250, 120, {})) == Areas{{0, 0, 250, 120}}, "another size with equally many tiles");
+    require(changedAreas(plain.get(), *grid(256, 128, {}, true)) == Areas{{0, 0, 256, 128}}, "another kind of alpha");
+
     Pixels pixels = pattern(1024, 1024);
     auto const before = finishPixels(pixels.data(), 1024, 1024, false);
     pixels[4] ^= 1;
@@ -539,33 +654,77 @@ void testWatcherInSynchronizedFolders() {
 
 void testWatcherOverflow() {
     TemporaryDirectory directory;
-    DirectoryWatcher watcher(directory.path, 1h);
+    auto const root = directory.path;
+    fs::create_directories(root / "cloud");
+    setReparsePoint(root / "cloud", 0x10000123);
+    // Following this link would never end.
+    std::system(("mklink /J \"" + (root / "loop").string() + "\" \"" + root.string() + "\" >nul").c_str());
+    require(fs::exists(root / "loop" / "cloud"), "cannot create a link");
+    DirectoryWatcher watcher(root, 1h);
     watcher.waitUntilReady();
     // Far more than fits into the notification buffer.
     constexpr unsigned kFiles = 4000;
     auto const prefix = std::string(60, 'n');
-    std::vector<std::thread> writers;
-    for (unsigned writer = 0; writer < 8; ++writer) writers.emplace_back([&, writer] {
-        for (auto i = writer; i < kFiles; i += 8) write(directory.path / (prefix + std::to_string(i) + ".png"), "x");
-    });
-    for (auto& writer : writers) writer.join();
-    std::set<FileKey> seen;
-    for (auto const deadline = Clock::now() + 10s; seen.size() < kFiles && Clock::now() < deadline;) {
-        for (auto const& event : watcher.takeChanges()) seen.insert(event.key);
-        std::this_thread::sleep_for(1ms);
-    }
-    require(seen.size() == kFiles, "only " + std::to_string(seen.size()) + " of " + std::to_string(kFiles) + " new files were reported");
+    auto const all = [&](char const* what, bool gone, auto&& action) {
+        std::vector<std::thread> threads;
+        for (unsigned thread = 0; thread < 8; ++thread) threads.emplace_back([&, thread] {
+            for (auto i = thread; i < kFiles; i += 8) action((i / 8 % 2 ? root / "cloud" : root) / (prefix + std::to_string(i)));
+        });
+        for (auto& thread : threads) thread.join();
+        std::set<FileKey> seen;
+        bool others = false;
+        for (auto const deadline = Clock::now() + 5s; seen.size() < kFiles && Clock::now() < deadline;) {
+            for (auto const& event : watcher.takeChanges()) {
+                others = others || !event.key.ends_with(L".png") || event.key.contains(L"\\loop\\");
+                if (!gone || !fs::exists(event.path)) seen.insert(event.key);
+            }
+            std::this_thread::sleep_for(1ms);
+        }
+        require(seen.size() == kFiles, "only " + std::to_string(seen.size()) + " of " + std::to_string(kFiles) + " files were reported as " + what);
+        require(!others, "other files were reported, or files were found through a link");
+    };
+    all("new", false, [](fs::path path) { write(path += ".txt", "x"); write(path.replace_extension(".png"), "x"); });
+    all("deleted", true, [](fs::path path) { fs::remove(path += ".png"); });
 }
 
 void testWatcherRescanAndShutdown() {
     TemporaryDirectory directory;
-    auto const start = Clock::now();
+    auto start = Clock::now();
     {
         DirectoryWatcher watcher(directory.path / "missing", 20ms);
         watcher.waitUntilReady();
     }
     { DirectoryWatcher watcher(directory.path, 1h); }
     require(Clock::now() - start < 1s, "shutting down is slow");
+
+    // The folder can also appear later.
+    auto const late = directory.path / "late";
+    DirectoryWatcher watcher(late, 1h);
+    watcher.waitUntilReady();
+    fs::create_directories(late);
+    write(late / "a.png", "x");
+    auto const events = collect(watcher, [&](auto const& found) { return eventFor(found, late / "a.png"); });
+    require(eventFor(events, late / "a.png"), "a folder which was created later is not watched");
+}
+
+void testFileVersions() {
+    TemporaryDirectory directory;
+    auto const path = directory.path / "a.png";
+    std::string bytes;
+    FileVersion before, after;
+    require(readFile(path, bytes, before) == ReadStatus::Missing && readFile(directory.path / "none" / "a.png", bytes, before) == ReadStatus::Missing
+        && !readVersion(path, before), "a missing file");
+    write(path, "");
+    require(readFile(path, bytes, before) == ReadStatus::Busy, "an empty file is not finished yet");
+    require(readFile(directory.path, bytes, before) == ReadStatus::Busy, "a folder is not a file");
+    write(path, "first");
+    require(readFile(path, bytes, before) == ReadStatus::Ok && bytes == "first" && readVersion(path, after) && before == after, "reading");
+    // Some programs copy the time of the original.
+    auto const time = fs::last_write_time(path);
+    std::this_thread::sleep_for(30ms);
+    write(path, "again");
+    fs::last_write_time(path, time);
+    require(readVersion(path, after) && after != before && after.writeTime == before.writeTime, "a save with a restored time was not noticed");
 }
 
 void testReadingDoesNotBlockWriters() {
@@ -766,6 +925,8 @@ int main() {
         {"file keys", testFileKeys},
         {"atlas formats", testAtlasFormats},
         {"incomplete and invalid atlases", testAtlasProblems},
+        {"unusual XML", testUnusualXml},
+        {"unusual atlases", testUnusualAtlases},
         {"atlas comparison", testAtlasChanges},
         {"image decoding", testDecoding},
         {"PNG filters", testPngFilters},
@@ -774,6 +935,7 @@ int main() {
         {"directory watcher in synchronized folders", testWatcherInSynchronizedFolders},
         {"directory watcher overflow", testWatcherOverflow},
         {"directory watcher shutdown", testWatcherRescanAndShutdown},
+        {"file versions", testFileVersions},
         {"reading while saving", testReadingDoesNotBlockWriters},
         {"reload worker", testWorker},
         {"reload worker with equal file times", testWorkerWithEqualFileTimes},
