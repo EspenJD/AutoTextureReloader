@@ -91,12 +91,19 @@ void drainErrors() {
 GLuint cloneSettings() {
     constexpr GLenum kSettings[] = {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T,
         0x813C /* BASE_LEVEL */, 0x813D /* MAX_LEVEL */};
+    constexpr GLenum kLodBias = 0x8501, kAnisotropy = 0x84FE;
     GLint values[std::size(kSettings)]{};
     for (std::size_t i = 0; i < std::size(kSettings); ++i) glGetTexParameteriv(GL_TEXTURE_2D, kSettings[i], &values[i]);
+    // Both keep their initial value here if the driver does not know them.
+    GLfloat bias = 0, anisotropy = 1;
+    glGetTexParameterfv(GL_TEXTURE_2D, kLodBias, &bias);
+    glGetTexParameterfv(GL_TEXTURE_2D, kAnisotropy, &anisotropy);
     GLuint name = 0;
     glGenTextures(1, &name);
     glBindTexture(GL_TEXTURE_2D, name);
     for (std::size_t i = 0; i < std::size(kSettings); ++i) glTexParameteri(GL_TEXTURE_2D, kSettings[i], values[i]);
+    if (bias != 0) glTexParameterf(GL_TEXTURE_2D, kLodBias, bias);
+    if (anisotropy > 1) glTexParameterf(GL_TEXTURE_2D, kAnisotropy, anisotropy);
     return name;
 }
 
