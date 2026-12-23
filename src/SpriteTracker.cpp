@@ -240,9 +240,9 @@ void SpriteTracker::showFrame(Update const& update, FrameChange const& change, s
         return;
     }
     // The game itself can have loaded the image twice, once for the frames and
-    // once for the batch. Leave that alone unless the edit brought a new one.
-    if (batch && texture != change.before.texture && batch->m_pobTextureAtlas->getTexture() != texture
-        && !moveBatch(batch, texture, sprite, changes)) {
+    // once for the batch. Leave that alone unless an edit brought a new one.
+    if (batch && (texture != change.before.texture || record->flags & Outdated)
+        && batch->m_pobTextureAtlas->getTexture() != texture && !moveBatch(batch, texture, sprite, changes)) {
         setFlags(sprite, Outdated);
         return;
     }
