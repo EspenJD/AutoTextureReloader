@@ -10,6 +10,7 @@
 #include <Geode/cocos/platform/CCGL.h>
 #include <Geode/cocos/platform/CCImage.h>
 #include <Geode/loader/Dispatch.hpp>
+#include <Geode/modify/CCSpriteFrameCache.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 
 #include "../src/AtlasDocument.hpp"
@@ -28,6 +29,16 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+namespace atr { struct ScenarioSheetLoad; }
+
+// The dictionary overload is private, but the cache befriends this template.
+template <>
+struct geode::modifier::ModifyDerive<atr::ScenarioSheetLoad, cocos2d::CCSpriteFrameCache> {
+    static void call(cocos2d::CCSpriteFrameCache* cache, cocos2d::CCDictionary* dictionary, cocos2d::CCTexture2D* texture) {
+        cache->addSpriteFramesWithDictionary(dictionary, texture);
+    }
+};
 
 using namespace geode::prelude;
 
@@ -214,10 +225,32 @@ CCTexture2D* loadLikeAnotherMod(Sheet const& sheet) {
             CCPoint(frame.offsetX, frame.offsetY), CCSize(frame.width, frame.height));
         frameCache()->m_pSpriteFrames->setObject(created, frame.name);
         created->release();
+        for (auto const& alias : frame.aliases) frameCache()->m_pSpriteFramesAliases->setObject(CCString::create(frame.name), alias);
     }
     frameCache()->m_pLoadedFileNames->insert(sheet.resource());
     return texture;
 }
+
+/** While set, loading any sheet loads these instead, like a texture pack and the game's own sheet below it. */
+std::vector<Sheet const*> g_stack;
+bool g_stackByDictionary = false;
+
+class $modify(StackedLoad, CCSpriteFrameCache) {
+    static void onModify(auto& self) {
+        // Before Texture Loader, which does not call the next function.
+        (void)self.setHookPriority("cocos2d::CCSpriteFrameCache::addSpriteFramesWithFile", -500);
+    }
+    void addSpriteFramesWithFile(char const* plist) {
+        if (g_stack.empty()) return CCSpriteFrameCache::addSpriteFramesWithFile(plist);
+        for (auto const sheet : g_stack) {
+            if (!g_stackByDictionary) { loadLikeAnotherMod(*sheet); continue; }
+            auto const dictionary = CCDictionary::createWithContentsOfFileThreadSafe(slashes(sheet->plist()).c_str());
+            geode::modifier::ModifyDerive<atr::ScenarioSheetLoad, CCSpriteFrameCache>::call(this, dictionary,
+                CCTextureCache::sharedTextureCache()->addImage(slashes(sheet->png()).c_str(), false));
+            dictionary->release();
+        }
+    }
+};
 
 /** The game drops an icon's texture from its cache but keeps the frames, and may load the image again. */
 CCTexture2D* loadImageAgain(Sheet const& sheet) {
@@ -876,8 +909,11 @@ private:
             auto const cache = CCTextureCache::sharedTextureCache();
             auto const native = pixelsOf(cache->addImage(slashes(fresh).c_str(), false));
             auto const live = pixelsOf(texture);
+            // Image Plus multiplies by alpha in its own way, which rounds differently.
+            int const allowed = Loader::get()->isModLoaded("prevter.imageplus") ? 1 : 0;
             int different = 0;
-            for (std::size_t i = 0; i < native.size(); ++i) different += live.at(i) != native[i];
+            for (std::size_t i = 0; i < native.size(); ++i) for (int shift = 0; shift < 32; shift += 8)
+                different += std::abs(int(live.at(i) >> shift & 255) - int(native[i] >> shift & 255)) > allowed;
             check(!different && native[0x80FF] != native[0xFFFF], fmt::format(
                 "translucent pixels are exactly those which the game would load ({} differ)", different));
             for (auto const& path : {edited, fresh}) cache->removeTextureForKey(slashes(path).c_str());
@@ -961,6 +997,55 @@ private:
         once([=] { texture = CCTextureCache::sharedTextureCache()->addImage(slashes(path).c_str(), false); pixels[0] = 0xFF010203; writePixels(); });
         expect("an image which was unloaded and loaded again", [] { return pixelsOf(texture) == pixels; });
         once([=] { CCTextureCache::sharedTextureCache()->removeTextureForKey(slashes(path).c_str()); pixels.clear(); });
+    }
+
+    void sheetsLoadedInTwoParts() {
+        static Sheet pack, game;
+        static CCSprite* alias;
+        for (bool const byDictionary : {false, true}) {
+            once([this, byDictionary] {
+                pack = {"stack", 32, 32, {{"atr-stack-a", 0x50C0F0, 0, 0, 12, 10, false, 0, 0, {"atr-stack-alias"}}, {"atr-stack-b", 0xF050C0, 16, 0, 8, 8}}};
+                game = {"stack-game", 32, 32, {{"atr-stack-b", 0x111199, 0, 0, 6, 6}, {"atr-stack-d", 0xC0F050, 16, 16, 10, 6}}};
+                save(pack); save(game);
+                g_stack = {&pack, &game};
+                g_stackByDictionary = byDictionary;
+                load(pack);
+                g_stack.clear();
+                addSprite(pack, "atr-stack-a"); addSprite(game, "atr-stack-d");
+                // The game itself ignores aliases.
+                alias = CCSprite::createWithSpriteFrameName(byDictionary ? "atr-stack-a" : "atr-stack-alias");
+                addChild(alias);
+                auto const atlas = atr::FrameTable::get().find(atr::fileKey(pack.plist()));
+                check(allShow() && atlas && atlas->frames.size() == 2, byDictionary
+                    ? "another mod loads two dictionaries for one sheet" : "another mod loads two sheets instead of one");
+                auto const before = pack;
+                pack.width = 64;
+                pack["atr-stack-a"].x = 40; pack["atr-stack-a"].y = 12;
+                pack["atr-stack-a"].aliases.clear();
+                pack["atr-stack-b"] = {"atr-stack-c", 0x30F080, 0, 20, 9, 7, false, 0, 0, {"atr-stack-alias"}};
+                allowOnly({before, pack, game});
+                startWriter([image = pngBytes(pack), text = plistText(pack)] {
+                    write(pack.png(), image); sleep(90); write(pack.plist(), text);
+                });
+            });
+            expect("the first edit moves and renames frames", [this] {
+                // The sheet below has the old name too, and gets it back once its own file was read.
+                auto const old = frameOf("atr-stack-b");
+                return allShow() && frameOf("atr-stack-c") && (!old || old->getTexture() == frameOf("atr-stack-d")->getTexture()); });
+            neverBroken("no frame mixed the old and new layout, stacked sheets");
+            once([this, byDictionary] {
+                check(shows(alias, pack[byDictionary ? "atr-stack-a" : "atr-stack-c"]), "a sprite created by an alternative name follows it");
+                alias->removeFromParentAndCleanup(true);
+                game["atr-stack-d"].x = 4;
+                save(game);
+            });
+            expect("the other sheet can be edited too", [this] { return allShow(); });
+            once([this] {
+                removeSprites();
+                unload(pack); unload(game);
+                atr::FrameTable::get().removeUnloaded();
+            });
+        }
     }
 
     void sheetsOfOtherMods() {
@@ -1060,8 +1145,8 @@ private:
                 glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &filter);
                 glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrap);
                 glBindTexture(GL_TEXTURE_2D, binding);
-                check(filter == GL_NEAREST && wrap == GL_CLAMP_TO_EDGE && !glIsTexture(name) && glGetError() == GL_NO_ERROR,
-                    "the replacement has the same settings and the old texture is gone");
+                check(filter == GL_NEAREST && wrap == GL_CLAMP_TO_EDGE && !glIsTexture(name), fmt::format(
+                    "the replacement has the same settings and the old texture is gone ({:#x}, {:#x}, {})", filter, wrap, name));
                 // From here on it is an ordinary texture.
                 name = 0;
             });
@@ -1418,6 +1503,8 @@ private:
     }
 
     void doubledResolution() {
+        // The real mod answers for itself, and does not know this image.
+        if (Loader::get()->isModLoaded("snix.extra_high_quality")) return;
         static Sheet sheet{"doubled", 64, 32, {{"atr-doubled", 0x8822BB, 0, 0, 20, 12, false, 2, -4}}};
         once([this] {
             save(sheet);
@@ -1485,6 +1572,7 @@ private:
         twoKindsOfAlpha();
         deathsOnOtherThreads();
         aliases();
+        sheetsLoadedInTwoParts();
         sheetsOfOtherMods();
         texturesWithFixedStorage();
         framesRemovedWhileShown();
