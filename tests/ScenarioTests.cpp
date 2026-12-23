@@ -2060,10 +2060,12 @@ private:
         static auto const folder = gameDirectory() / "atr-pack";
         static Sheet pack{"layers", 32, 32, {{"atr-layer-a", 0x66CC33, 0, 0, 10, 10}}, "", folder / "atr-scenarios"};
         static Sheet game{"layers", 32, 32, {{"atr-layer-a", 0x222266, 0, 0, 8, 8}, {"atr-layer-b", 0xCC3366, 12, 0, 10, 10}}};
+        static decltype(CCFileUtils::m_searchPathArray) paths;
         once([this] {
             fs::create_directories(pack.folder);
             save(pack); save(game);
             auto const files = CCFileUtils::sharedFileUtils();
+            paths = files->m_searchPathArray;
             files->addPriorityPath(slashes(folder).c_str());
             files->purgeCachedEntries();
             g_stack = {&pack, &game};
@@ -2091,8 +2093,8 @@ private:
             removeSprites();
             unload(pack); unload(game);
             auto const files = CCFileUtils::sharedFileUtils();
-            files->removeSearchPath(slashes(folder).c_str());
-            files->removeSearchPath((slashes(folder) + "/").c_str());
+            // removeSearchPath() damages the memory if it does not find the path.
+            files->m_searchPathArray = paths;
             files->purgeCachedEntries();
             check(atr::resolveResource(game.resource(), false) == game.plist().lexically_normal(), "the texture pack is removed");
             std::error_code error;
