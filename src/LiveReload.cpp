@@ -627,7 +627,7 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
     auto differences = atlas->applied && atlas->applied == result.previous && !result.notAtlas ? &result.changes : nullptr;
     auto texture = frames.textureOf(*atlas);
     // Some texture packs have frames which reach beyond their image.
-    auto allowed = texture ? overhang(frames.extentOf(*atlas), texture->getPixelsWide(), texture->getPixelsHigh()) : CCSize();
+    auto const allowed = texture ? overhang(frames.extentOf(*atlas), texture->getPixelsWide(), texture->getPixelsHigh()) : CCSize();
     if (!result.notAtlas && (!texture || document->textureName() != atlas->textureName)) {
         auto const& imageName = document->textureName();
         auto const path = resolveImage(atlas->path, imageName);
@@ -647,7 +647,6 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
                 "its image " + toUtf8(path.filename()) + " cannot be loaded", now);
             texture = next;
             differences = nullptr;
-            allowed = CCSize();
         }
         if (!imageName.empty() && (decodePath(imageName).has_root_path() || fileKey(resolveResource(imageName, false)) != key))
             geode::log::warn("{} names the image \"{}\". The game will not find that after a restart, because names are relative to Resources",
