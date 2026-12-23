@@ -23,6 +23,8 @@ class StagingBuffer final {
 public:
     /** Memory for at least size bytes, or empty when unavailable or still being read. */
     std::span<unsigned char> acquire(std::size_t size);
+    /** Whether the GPU has yet to finish reading the previous contents. */
+    bool isBusy() const;
     /** Call after issuing uploads from the buffer. */
     void uploaded();
     /** Free the memory once it has not been used for a while. */

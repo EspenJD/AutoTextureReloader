@@ -73,6 +73,7 @@ private:
         // One of them was saved a moment ago and may not be complete.
         Clock::time_point notBefore{};
         bool stagingRequested = false;
+        unsigned stagingWaits = 0;
     };
 
     /** Identifies a texture's current contents. */

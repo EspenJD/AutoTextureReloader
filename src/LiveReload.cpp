@@ -30,6 +30,8 @@ constexpr auto kGiveUpAfter = 8s;
 // Skipping files that are not loaded must not take a noticeable part of a frame.
 constexpr auto kPlanningBudget = 1ms;
 constexpr unsigned kMaxRestarts = 3;
+// Uploading while the GPU still reads the previous image would take longer.
+constexpr unsigned kMaxStagingWaits = 10;
 constexpr std::size_t kStageFrom = 512 * 1024;
 
 std::string_view lastComponent(std::string_view path) {
@@ -448,6 +450,7 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
     }
 
     if (image && !image->staged && !m_active->stagingRequested && areaBytes(image->areas) >= kStageFrom) {
+        if (m_staging.isBusy() && m_active->stagingWaits++ < kMaxStagingWaits) return Outcome::Hold;
         m_active->stagingRequested = true;
         if (auto const memory = m_staging.acquire(areaBytes(image->areas)); !memory.empty()) {
             m_active->id = m_nextJob++;

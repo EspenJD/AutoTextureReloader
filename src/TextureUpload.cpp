@@ -30,12 +30,21 @@ struct SyncFunctions {
     bool complete() const { return storage && fence && wait && remove; }
 
     template <class Function>
-    static Function load(char const* name) { return reinterpret_cast<Function>(wglGetProcAddress(name)); }
+    static Function load(char const* name) {
+        auto const address = reinterpret_cast<std::intptr_t>(wglGetProcAddress(name));
+        // Some drivers return a small number instead of null.
+        return address >= -1 && address <= 3 ? nullptr : reinterpret_cast<Function>(address);
+    }
 };
 
 SyncFunctions const& sync() {
     static SyncFunctions const functions;
     return functions;
+}
+
+bool isSignaled(void* fence) {
+    auto const state = sync().wait(fence, 0, 0);
+    return state == kAlreadySignaled || state == kConditionSatisfied;
 }
 
 /** Restores every GL setting which an upload touches, so Cocos's cached state stays right. */
@@ -93,6 +102,10 @@ GLuint cloneSettings() {
 
 } // namespace
 
+bool StagingBuffer::isBusy() const {
+    return m_fence && wglGetCurrentContext() == m_context && !isSignaled(m_fence);
+}
+
 std::span<unsigned char> StagingBuffer::acquire(std::size_t size) {
     // Changing display settings can replace the context, and the buffer with it.
     auto const context = wglGetCurrentContext();
@@ -106,8 +119,7 @@ std::span<unsigned char> StagingBuffer::acquire(std::size_t size) {
     }
     if (m_unsupported || !context) return {};
     if (m_fence) {
-        auto const state = sync().wait(m_fence, 0, 0);
-        if (state != kAlreadySignaled && state != kConditionSatisfied) return {};
+        if (!isSignaled(m_fence)) return {};
         sync().remove(std::exchange(m_fence, nullptr));
     }
     m_lastUse = std::chrono::steady_clock::now();
@@ -124,13 +136,14 @@ std::span<unsigned char> StagingBuffer::acquire(std::size_t size) {
     glGenBuffers(1, &m_name);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, m_name);
     sync().storage(GL_PIXEL_UNPACK_BUFFER, static_cast<GLsizeiptr>(size), nullptr, kMapFlags);
-    m_memory = static_cast<unsigned char*>(
+    auto const error = glGetError();
+    if (error == GL_NO_ERROR) m_memory = static_cast<unsigned char*>(
         glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, static_cast<GLsizeiptr>(size), kMapFlags));
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, previous);
     m_size = size;
     if (!m_memory) {
         // Another edit may be smaller, or there may be more memory by then.
-        m_unsupported = glGetError() != GL_OUT_OF_MEMORY;
+        m_unsupported = error != GL_OUT_OF_MEMORY && glGetError() != GL_OUT_OF_MEMORY;
         drainErrors();
         release();
         return {};
