@@ -155,7 +155,6 @@ PngDecoder::Status PngDecoder::decode(std::string_view encoded, Header const& he
         if (encoded.size() - at - 12 < length) return Status::Damaged;
         auto const type = encoded.substr(at + 4, 4);
         if (type == "IEND") break;
-        if (type == "acTL") return Status::Unsupported; // Animated
         if (type == "IDAT") {
             auto const data = encoded.substr(at + 8, length);
             if (compressed.empty()) compressed = data;
