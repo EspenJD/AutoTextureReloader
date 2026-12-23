@@ -1319,6 +1319,50 @@ private:
         });
     }
 
+    void namesLeftByAnotherSheet() {
+        static Sheet giver{"leavesname", 32, 32, {{"atr-left-rest", 0x88CC55, 0, 0, 8, 8}, {"atr-left", 0x5588CC, 16, 0, 9, 9}}};
+        static Sheet taker{"takesname", 32, 32, {{"atr-left", 0xCC5588, 0, 0, 12, 7}}};
+        static CCSpriteFrame* old;
+        once([this] {
+            save(giver); save(taker);
+            load(giver);
+            addSprite(giver, "atr-left-rest");
+            // Like an animation does.
+            old = frameOf("atr-left");
+            old->retain();
+            giver.frames.pop_back();
+            giver["atr-left-rest"].x = 3;
+            save(giver);
+        });
+        expect("an edit removes a frame which is still in use", [this] { return allShow() && !frameOf("atr-left"); });
+        once([] {
+            load(taker);
+            check(frameOf("atr-left") && frameOf("atr-left") != old, "another sheet with that name is loaded");
+            unload(taker);
+            taker.frames.push_back({"atr-left-new", 0x55CC88, 16, 16, 6, 10});
+            taker["atr-left"].y = 9;
+            save(taker);
+            giver["atr-left-rest"].y = 20;
+            save(giver);
+        });
+        expect("the first sheet is edited again", [this] { return allShow(); });
+        wait(150);
+        once([this] {
+            check(!frameOf("atr-left") && !frameOf("atr-left-new"), "an edit of the unloaded sheet adds nothing to the other one");
+            load(taker);
+            for (auto const& frame : taker.frames) addSprite(taker, frame.name);
+            check(allShow(), "and it is right when it is loaded again");
+            taker["atr-left"].x = 5; taker["atr-left-new"].color = 0xAA22DD;
+            save(taker);
+        });
+        expect("both sheets follow their own files", [this] { return allShow(); });
+        once([this] {
+            check(old->getRect().size.width == 0, "the removed frame stays blank");
+            old->release();
+            removeSprites(); unload(giver); unload(taker);
+        });
+    }
+
     void blankSprites() {
         static Sheet sheet{"blank", 32, 32, {{"atr-blank-a", 0x99EE66, 0, 0, 10, 10}, {"atr-blank-b", 0x6699EE, 16, 0, 8, 8}}};
         static Frame const back{"atr-blank-a", 0xEE6699, 2, 14, 11, 9};
@@ -2103,6 +2147,7 @@ private:
         sheetsOfOtherMods();
         texturesWithFixedStorage();
         framesRemovedWhileShown();
+        namesLeftByAnotherSheet();
         blankSprites();
         oneImageForTwoPlists();
         blendingWithAnotherImage();
