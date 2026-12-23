@@ -16,6 +16,7 @@
 #include "../src/AtlasDocument.hpp"
 #include "../src/FileRead.hpp"
 #include "../src/FrameTable.hpp"
+#include "../src/LiveReload.hpp"
 #include "../src/Paths.hpp"
 #include "../src/ReloadDiagnostics.hpp"
 #include "../src/SpriteTracker.hpp"
@@ -681,6 +682,64 @@ private:
             save(sheet);
         });
         expect("removing a frame from the plist", [this] { return allShow() && !frameOf("atr-gone"); });
+        once([this] {
+            // One sprite is older than the frames, and one is made from a frame before its name is known.
+            unload(sheet);
+            loadLikeAnotherMod(sheet);
+            m_sprites.push_back({&sheet, "atr-outlived", CCSprite::createWithSpriteFrame(frameOf("atr-outlived"))});
+            addChild(m_sprites.back().sprite);
+            sheet["atr-outlived"].x = 2; sheet["atr-outlived"].width = 7;
+            write(sheet.plist(), plistText(sheet));
+        });
+        expect("another mod loads the sheet for the third generation", [this] { return shows(m_sprites.back().sprite, sheet["atr-outlived"]); });
+        once([] { sheet["atr-outlived"].x = 1; write(sheet.plist(), plistText(sheet)); });
+        expect("and it is edited once more", [this] { return shows(m_sprites.back().sprite, sheet["atr-outlived"]); });
+        once([this] { removeSprites(); unload(sheet); });
+    }
+
+    void sheetsWithoutFrames() {
+        static Sheet sheet{"emptied", 32, 32, {{"atr-emptied", 0x7799BB, 0, 0, 10, 10}}};
+        once([this] {
+            save(sheet);
+            load(sheet);
+            addSprite(sheet, "atr-emptied");
+            auto empty = sheet;
+            empty.frames.clear();
+            write(sheet.plist(), plistText(empty));
+        });
+        expect("all frames are removed from a sheet", [] { return !frameOf("atr-emptied"); });
+        once([] { sheet["atr-emptied"].x = 3; sheet["atr-emptied"].width = 6; write(sheet.plist(), plistText(sheet)); });
+        expect("and come back", [this] { return allShow(); });
+        once([this] { removeSprites(); unload(sheet); });
+    }
+
+    void sheetsLoadedWhileSwitchedOff() {
+        static Sheet sheet{"paused", 32, 32, {{"atr-paused-a", 0xBB9977, 0, 0, 10, 10}, {"atr-paused-b", 0x77BB99, 12, 0, 10, 10}}};
+        once([this] {
+            save(sheet);
+            load(sheet);
+            for (auto const& frame : sheet.frames) addSprite(sheet, frame.name);
+            sheet["atr-paused-a"].y = 4;
+            save(sheet);
+        });
+        expect("a sheet is edited", [this] { return allShow(); });
+        once([this] {
+            atr::LiveReload::setEnabled(false);
+            auto const applied = sheet;
+            sheet["atr-paused-a"].y = 16;
+            save(sheet);
+            // The game loads this version of one frame, and then the file changes back.
+            frameCache()->removeSpriteFrameByName("atr-paused-a");
+            CCContentManager::sharedManager()->clearCache();
+            load(sheet);
+            check(frameOf("atr-paused-a")->getRectInPixels().origin.y == 16, "the game loads a frame while live reload is off");
+            sheet = applied;
+            save(sheet);
+        });
+        wait(80);
+        once([] { atr::LiveReload::setEnabled(true); });
+        expect("the version before that is applied again", [this] {
+            return allShow() && frameOf("atr-paused-a")->getRectInPixels().origin.y == 4; });
         once([this] { removeSprites(); unload(sheet); });
     }
 
@@ -755,7 +814,11 @@ private:
         once([this] { first["atr-only-first"].x = 20; m_allowed.push_back(first); save(first); });
         expect("the sheet which lost the name follows edits of its other frames", [this] { return allShow(); });
         neverBroken("neither sheet disturbed the other");
-        once([this] { removeSprites(); old->release(); unload(first); unload(second); });
+        once([this] {
+            check(old->getRectInPixels().equals(CCRect(0, 0, 8, 8)) && old->getTexture() == frameOf("atr-only-first")->getTexture(),
+                "the frame object which the first sheet lost is unchanged");
+            removeSprites(); old->release(); unload(first); unload(second);
+        });
     }
 
     void twoKindsOfAlpha() {
@@ -963,7 +1026,30 @@ private:
             auto const frame = frameOf("atr-real-b");
             return frame && frame->getRectInPixels().origin.x == 14
                 && shows(CCSprite::createWithSpriteFrameName("atr-alias"), sheet["atr-real-b"]); });
-        once([] { sprite->removeFromParentAndCleanup(true); unload(sheet); });
+        once([this] {
+            sprite->removeFromParentAndCleanup(true);
+            addSprite(sheet, "atr-real-a");
+            // The alternative name now has a frame of its own, and an alias uses the name of a frame.
+            sheet["atr-real-b"].aliases = {"atr-real-a"};
+            sheet.frames.push_back({"atr-alias", 0x55EE88, 2, 16, 11, 9});
+            save(sheet);
+        });
+        expect("an alternative name becomes a frame", [this] {
+            return allShow() && frameOf("atr-alias") && shows(CCSprite::createWithSpriteFrameName("atr-alias"), sheet["atr-alias"]); });
+        once([this] {
+            auto const aliasOf = [](char const* name) { return frameCache()->m_pSpriteFramesAliases->objectForKey(name); };
+            check(!aliasOf("atr-alias") && !aliasOf("atr-real-a"), "no alias has the name of a frame");
+            sheet.frames.pop_back();
+            sheet["atr-real-b"].aliases = {"atr-alias"};
+            save(sheet);
+        });
+        expect("and an alternative name again", [] { return frameCache()->m_pSpriteFramesAliases->objectForKey("atr-alias") != nullptr; });
+        once([this] {
+            removeSprites();
+            unload(sheet);
+            atr::FrameTable::get().removeUnloaded();
+            check(!frameCache()->m_pSpriteFramesAliases->objectForKey("atr-alias"), "it is gone when its sheet is unloaded");
+        });
     }
 
     void largeImages() {
@@ -1840,6 +1926,8 @@ private:
         slowAndBrokenWriters();
         spritesWithTheirOwnGeometry();
         framesWhichOutliveTheirSheet();
+        sheetsWithoutFrames();
+        sheetsLoadedWhileSwitchedOff();
         framesAddedByEdits();
         framesWhichChangeSheets();
         namesReplacedInTheCache();
