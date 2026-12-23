@@ -36,6 +36,9 @@ struct ImageRequest {
     unsigned currentWidth = 0, currentHeight = 0;
     // Tiles of the version on screen, if known.
     std::shared_ptr<TileGrid const> applied;
+    // Counts the saves of this file. File times are too coarse to tell apart
+    // two saves which follow each other closely.
+    std::uint64_t save = 0;
 };
 
 struct AtlasRequest {
@@ -145,6 +148,7 @@ private:
     // because a related file changed does not need decoding again.
     std::shared_ptr<DecodedImage> m_last;
     std::filesystem::path m_lastPath;
+    std::uint64_t m_lastSave = 0;
 
     // Last, so that the thread only starts once everything else exists.
     std::thread m_thread;

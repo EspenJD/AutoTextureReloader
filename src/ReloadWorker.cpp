@@ -100,7 +100,6 @@ void ReloadWorker::run() noexcept {
                 // an answer, which makes it try again later.
                 result = {};
                 result.id = job->id;
-                if (job->image) result.image.emplace();
             }
         } else {
             result.id = stageJob->id;
@@ -140,9 +139,9 @@ ReloadResult ReloadWorker::load(ReloadJob const& job, ImageDecoder& decoder) {
         m_last.reset();
         result.image.reset();
         result.atlases.clear();
-        if (job.image) result.image = ImageResult{LoadStatus::Invalid, error.what(), {}, {}, false};
+        if (job.image) result.image = ImageResult{LoadStatus::Retry, error.what(), {}, {}, false};
         for (auto const& request : job.atlases) if (request.edited)
-            result.atlases.push_back({request.key, true, LoadStatus::Invalid, error.what(), false, {}, {}, {}});
+            result.atlases.push_back({request.key, true, LoadStatus::Retry, error.what(), false, {}, {}, {}});
     }
     return result;
 }
@@ -152,7 +151,7 @@ ImageResult ReloadWorker::loadImage(ReloadJob const& job, ImageDecoder& decoder,
     ImageResult result;
     FileVersion version;
     auto const reusable = m_last && m_last->grid && m_lastPath == request.path
-        && m_last->premultiplied == request.premultiplied
+        && m_lastSave == request.save && m_last->premultiplied == request.premultiplied
         && readVersion(request.path, version) && version == m_last->version;
     if (!reusable) {
         auto const read = readFile(request.path, bytes, version);
@@ -167,6 +166,7 @@ ImageResult ReloadWorker::loadImage(ReloadJob const& job, ImageDecoder& decoder,
             decoded.message, {}, {}, false};
         m_last->version = version;
         m_lastPath = request.path;
+        m_lastSave = request.save;
     }
     result.status = LoadStatus::Ok;
     result.image = m_last;

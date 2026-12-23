@@ -592,6 +592,42 @@ void testWorker() {
     require(result.image->status == LoadStatus::Missing && result.atlases[0].status == LoadStatus::Invalid, "missing and invalid files");
 }
 
+/** Overwrite a file in place such that nothing but its contents changes. */
+void writeUnnoticeably(fs::path const& path, std::string_view text) {
+    auto const file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    FILE_BASIC_INFO times{};
+    DWORD written = 0;
+    auto const done = GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof(times))
+        && WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, nullptr)
+        && SetFileInformationByHandle(file, FileBasicInfo, &times, sizeof(times));
+    CloseHandle(file);
+    require(done, "cannot overwrite " + path.string());
+}
+
+void testWorkerWithEqualFileTimes() {
+    // Two saves can fall within one step of the clock that dates files, which
+    // is two seconds on some drives. The later one must still win.
+    TemporaryDirectory directory;
+    auto const image = directory.path / "sheet.png";
+    auto const first = pattern(32, 32, 1), second = pattern(32, 32, 2);
+    write(image, png(first, 32, 32));
+    FileVersion before, after;
+    ReloadWorker worker;
+    ReloadJob job;
+    job.id = 1;
+    job.image = ImageRequest{image, false, 4096, 32, 32, nullptr, 1};
+    worker.submit(job);
+    require(!std::memcmp(waitFor(worker).image->image->pixels.get(), first.data(), first.size()), "the first version");
+    require(readVersion(image, before), "version");
+    writeUnnoticeably(image, png(second, 32, 32));
+    require(readVersion(image, after) && before == after, "the two versions can be told apart");
+    job.id = 2;
+    job.image->save = 2;
+    worker.submit(job);
+    require(!std::memcmp(waitFor(worker).image->image->pixels.get(), second.data(), second.size()),
+        "a save was ignored because the file's times did not change");
+}
+
 void testWorkerCancellation() {
     TemporaryDirectory directory;
     auto const image = directory.path / "sheet.png";
@@ -644,6 +680,7 @@ int main() {
         {"directory watcher shutdown", testWatcherRescanAndShutdown},
         {"reading while saving", testReadingDoesNotBlockWriters},
         {"reload worker", testWorker},
+        {"reload worker with equal file times", testWorkerWithEqualFileTimes},
         {"reload worker cancellation", testWorkerCancellation},
     };
     int failed = 0;
