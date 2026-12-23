@@ -2210,7 +2210,8 @@ private:
         auto const lookUp = [] { return std::string(CCFileUtils::sharedFileUtils()->fullPathForFilename("atr-scenarios/quality.png", false)); };
         once([=] {
             write(root() / "quality.png", "x");
-            check(lookUp().ends_with("quality.png"), "a file which only exists in low quality: " + lookUp());
+            check(lookUp().ends_with("quality.png"), "a file which only exists in low quality: "
+                + std::filesystem::path(lookUp()).filename().string());
             write(root() / ("quality" + qualitySuffix() + ".png"), "x");
         });
         expect("the game finds a better version which is added later", [=] { return lookUp().ends_with(qualitySuffix() + ".png"); });
