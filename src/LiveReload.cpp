@@ -524,9 +524,9 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
                 if (document->textureName() != atlas.textureName) {
                     auto const next = resolveImage(atlas.path, document->textureName());
                     std::error_code error;
-                    if (fileKey(next) != active.imageKey) {
-                        // This plist is moving on, unless its other image is missing.
-                        if (std::filesystem::is_regular_file(next, error)) continue;
+                    if (auto const other = fileKey(next); other != active.imageKey) {
+                        // This plist is moving on, unless its other image cannot be used.
+                        if (isInside(other, s_root) && std::filesystem::is_regular_file(next, error)) continue;
                         document = atlas.applied;
                     }
                 }
@@ -649,9 +649,9 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
             differences = nullptr;
             allowed = CCSize();
         }
-        if (!imageName.empty() && fileKey(resolveResource(imageName, false)) != key) geode::log::warn(
-            "{} names the image \"{}\". The game will not find that after a restart, because names are relative to Resources",
-            toUtf8(atlas->path), imageName);
+        if (!imageName.empty() && (decodePath(imageName).has_root_path() || fileKey(resolveResource(imageName, false)) != key))
+            geode::log::warn("{} names the image \"{}\". The game will not find that after a restart, because names are relative to Resources",
+                toUtf8(atlas->path), imageName);
     }
     if (!result.notAtlas) {
         CCSize const needed(document->requiredWidth(), document->requiredHeight());
@@ -730,13 +730,17 @@ std::filesystem::path LiveReload::imageOf(Atlas const& atlas, CCTexture2D* textu
 std::filesystem::path LiveReload::resolveImage(std::filesystem::path const& plist, std::string const& name) {
     // Without metadata Cocos uses the image next to the plist.
     if (name.empty()) return std::filesystem::path(plist).replace_extension(L".png");
+    // Only compare a complete path with others; see isInside() for the rest. If
+    // it names another computer, just checking for the file would contact that.
+    auto const relative = decodePath(name);
+    if (relative.has_root_path()) return relative;
     // The game looks for it as for any other resource, so the plists in icons/
     // name their image as "icons/...".
     std::error_code error;
     auto const path = resolveResource(name, false);
     if (std::filesystem::is_regular_file(path, error)) return path;
     // The game would not find this one, but it is obvious what was meant.
-    return plist.parent_path() / decodePath(name);
+    return plist.parent_path() / relative;
 }
 
 /** The tiles of the image which a texture currently shows, if known. */
