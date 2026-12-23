@@ -119,13 +119,18 @@ struct Sheet {
     Frame& operator[](std::string_view frame) { return *std::ranges::find(frames, frame, &Frame::name); }
 };
 
-std::string pngBytes(Sheet const& sheet) {
+std::vector<Color> pixelsFor(Sheet const& sheet) {
     std::vector<Color> pixels(std::size_t(sheet.width) * sheet.height, 0xFF101010);
     for (auto const& frame : sheet.frames) {
         auto const width = frame.rotated ? frame.height : frame.width, height = frame.rotated ? frame.width : frame.height;
         for (int y = frame.y; y < frame.y + height; ++y) for (int x = frame.x; x < frame.x + width; ++x)
             pixels.at(std::size_t(y) * sheet.width + x) = frame.color | 0xFF000000;
     }
+    return pixels;
+}
+
+std::string pngBytes(Sheet const& sheet) {
+    auto pixels = pixelsFor(sheet);
     auto const temporary = fs::path(sheet.png()).replace_extension(".png.build.png");
     auto const image = new CCImage();
     image->initWithImageData(pixels.data(), static_cast<int>(pixels.size() * 4), CCImage::kFmtRawData, sheet.width, sheet.height, 8);
@@ -138,7 +143,8 @@ std::string pngBytes(Sheet const& sheet) {
     return bytes;
 }
 
-std::string plistText(Sheet const& sheet) {
+/** The plist can also name the image of another sheet. */
+std::string plistText(Sheet const& sheet, std::string const& imageOf = {}) {
     std::string frames;
     for (auto const& frame : sheet.frames) {
         std::string aliases;
@@ -152,7 +158,7 @@ std::string plistText(Sheet const& sheet) {
     return fmt::format("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple Computer//DTD PLIST 1.0//EN\" "
         "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>frames</key><dict>\n{}</dict>"
         "<key>metadata</key><dict><key>format</key><integer>3</integer><key>textureFileName</key><string>{}</string>"
-        "</dict></dict></plist>\n", frames, "atr-scenarios/" + sheet.name + qualitySuffix() + ".png");
+        "</dict></dict></plist>\n", frames, "atr-scenarios/" + (imageOf.empty() ? sheet.name : imageOf) + qualitySuffix() + ".png");
 }
 
 void write(fs::path const& path, std::string const& bytes) {
@@ -393,6 +399,11 @@ private:
             auto const frame = std::ranges::find(watched.sheet->frames, watched.frame, &Frame::name);
             return shows(watched.sprite, *frame);
         });
+    }
+
+    /** Whether the frame cache has this version of a sheet. */
+    static bool shownNow(Sheet const& sheet) {
+        return std::ranges::all_of(sheet.frames, [](Frame const& frame) { return frameOf(frame.name)->getRectInPixels().origin.x == frame.x; });
     }
 
     /** From now on, every sprite must match one of these versions in every frame. */
@@ -1049,14 +1060,19 @@ private:
     }
 
     void sheetsOfOtherMods() {
-        static Sheet sheet{"loader", 32, 32, {{"atr-mod-a", 0x30A0E0, 0, 0, 12, 10}, {"atr-mod-b", 0xA0E030, 16, 0, 8, 8}, {"atr-mod-c", 0xE030A0, 16, 16, 8, 8}}};
+        static Sheet sheet{"loader", 32, 32, {{"atr-mod-a", 0x30A0E0, 0, 0, 12, 10}, {"atr-mod-b", 0xA0E030, 16, 0, 8, 8},
+            {"atr-mod-c", 0xE030A0, 16, 16, 8, 8}, {"atr-mod-e", 0xA030E0, 24, 24, 8, 8}}};
         // A texture pack can have replaced single frames of a sheet.
         static Sheet pack{"pack", 16, 16, {{"atr-mod-c", 0x7070F0, 2, 2, 6, 6}}};
+        // Nothing tells which plist these come from.
+        static Sheet unknown{"unknown", 16, 16, {{"atr-mod-e", 0x70F070, 3, 1, 7, 9}}};
         once([this] {
             save(sheet); save(pack);
+            write(unknown.png(), pngBytes(unknown));
             load(pack);
+            loadLikeAnotherMod(unknown);
             loadLikeAnotherMod(sheet);
-            addSprite(sheet, "atr-mod-a"); addSprite(sheet, "atr-mod-b"); addSprite(pack, "atr-mod-c");
+            addSprite(sheet, "atr-mod-a"); addSprite(sheet, "atr-mod-b"); addSprite(pack, "atr-mod-c"); addSprite(unknown, "atr-mod-e");
             check(allShow() && !atr::FrameTable::get().find(atr::fileKey(sheet.plist())), "another mod loads a sheet in its own way");
             sheet["atr-mod-a"].x = 2; sheet["atr-mod-a"].width = 7; sheet["atr-mod-a"].height = 6;
             write(sheet.plist(), plistText(sheet));
@@ -1067,7 +1083,7 @@ private:
             sheet.width = 64;
             sheet["atr-mod-a"].x = 40; sheet["atr-mod-a"].y = 12;
             sheet["atr-mod-b"].x = 0; sheet["atr-mod-b"].y = 20;
-            allowOnly({before, sheet, pack});
+            allowOnly({before, sheet, pack, unknown});
             startWriter([image = pngBytes(sheet), text = plistText(sheet)] {
                 write(sheet.png(), image); sleep(90); write(sheet.plist(), text);
             });
@@ -1087,7 +1103,7 @@ private:
             addSprite(sheet, "atr-mod-b");
             check(allShow(), "the frames of the texture pack are left alone");
             removeSprites();
-            unload(sheet); unload(pack);
+            unload(unknown); unload(sheet); unload(pack);
             atr::FrameTable::get().removeUnloaded();
             check(!atr::FrameTable::get().find(atr::fileKey(sheet.plist())), "the sheet of another mod can be unloaded");
             // Now the image comes first, while only the frames use the old texture.
@@ -1412,7 +1428,7 @@ private:
             write(sheet.png(), pngBytes(sheet));
             write(sheet.plist(), "<plist><dict><key>frames</key></nonsense>");
         });
-        wait(400);
+        wait(700);
         once([this] { check(!allShow(), "a larger image waits for a broken plist"); write(sheet.plist(), plistText(sheet)); });
         expect("both are applied when the plist is repaired", [this] { return allShow(); });
         neverBroken("a broken plist never leaves the new image with the old layout");
@@ -1495,11 +1511,269 @@ private:
         expect("a sheet with a frame beyond its image can be edited", [this] { return allShow(); });
         once([=] { sheet.width = 40; sheet["atr-inside"].y = 12; saveBoth(); });
         expect("and gets a larger image", [this] { return allShow(); });
+        once([] {
+            auto all = sheet;
+            sheet["atr-inside"].x = all["atr-inside"].x = 9;
+            all.frames.push_back(beyond);
+            write(root() / ("beyond-renamed" + qualitySuffix() + ".png"), pngBytes(sheet));
+            write(sheet.plist(), plistText(all, "beyond-renamed"));
+        });
+        expect("and moves to an image with another name", [this] { return allShow(); });
         once([this] {
             removeSprites();
             unload(sheet);
             frameCache()->removeSpriteFrameByName("atr-beyond");
         });
+    }
+
+    void savesInUnusualOrder() {
+        static Sheet sheet{"order", 32, 32, {{"atr-order-a", 0x3355EE, 0, 0, 12, 12}, {"atr-order-b", 0xEE5533, 16, 0, 12, 12}}};
+        static std::atomic<double> gap;
+        // Nothing about an image with the same size says that a plist will follow.
+        auto const swap = [this](std::function<void(std::string const&, std::string const&)> writer) {
+            once([=, this] {
+                auto const before = sheet;
+                std::swap(sheet["atr-order-a"].x, sheet["atr-order-b"].x);
+                allowOnly({before, sheet});
+                startWriter([=, image = pngBytes(sheet), text = plistText(sheet)] { writer(image, text); });
+            });
+            expect("two frames change places", [this] { return allShow(); });
+        };
+        once([this] {
+            save(sheet);
+            load(sheet);
+            for (auto const& frame : sheet.frames) addSprite(sheet, frame.name);
+        });
+        wait(60);
+        for (int round = 0; round < 4; ++round) {
+            swap([](std::string const& image, std::string const& text) {
+                auto const start = Clock::now();
+                write(sheet.png(), image);
+                while (elapsedMs(start) < 17) std::this_thread::yield();
+                write(sheet.plist(), text);
+                gap = elapsedMs(start);
+            });
+            // Windows can have let something else run in between.
+            once([this] { if (gap > 25) m_broken.clear(); });
+            neverBroken("a plist which is saved right after its image is applied together with it");
+        }
+        swap([](std::string const& image, std::string const& text) {
+            std::error_code error;
+            fs::remove(sheet.plist(), error);
+            write(sheet.png(), image);
+            sleep(120);
+            write(sheet.plist(), text);
+        });
+        neverBroken("an image waits for a plist which is deleted and written again");
+        once([] {
+            std::error_code error;
+            fs::remove(sheet.plist(), error);
+            sheet.width = 48;
+            sheet["atr-order-a"].color = 0x33EE55;
+            write(sheet.png(), pngBytes(sheet));
+        });
+        expect("but not for one which stays away", [this] { return allShow(); });
+        once([this] {
+            write(sheet.plist(), plistText(sheet));
+            sheet["atr-order-b"].color = 0x9922AA;
+            sheet["atr-order-b"].y = 14;
+            save(sheet);
+            startWriter([] { for (auto const start = Clock::now(); elapsedMs(start) < 1100; sleep(4)) write(root() / "never-loaded.plist", "<plist>"); });
+        });
+        expect("an edit does not wait until all other saves are over", [this] { return allShow(); }, 800);
+        m_steps.push_back([this] { return m_written.load(); });
+        once([this] { removeSprites(); unload(sheet); });
+    }
+
+    void copiesOfOneImage() {
+        static Sheet sheet{"copies", 192, 64, {{"atr-copy-a", 0x226688, 0, 0, 60, 60}, {"atr-copy-b", 0x882266, 64, 0, 60, 60}, {"atr-copy-c", 0x668822, 128, 0, 60, 60}}};
+        static CCTexture2D *first, *second;
+        auto const both = [] { auto const wanted = pixelsFor(sheet); return pixelsOf(first) == wanted && pixelsOf(second) == wanted; };
+        once([] {
+            save(sheet);
+            load(sheet);
+            first = second = frameOf("atr-copy-a")->getTexture();
+            sheet["atr-copy-a"].color = 0x44AACC;
+            write(sheet.png(), pngBytes(sheet));
+        });
+        expect("an image with three areas is edited", both);
+        once([] {
+            auto const shown = sheet;
+            sheet["atr-copy-b"].color = 0xCC44AA;
+            write(sheet.png(), pngBytes(sheet));
+            second = loadImageAgain(sheet);
+            sheet = shown;
+            sheet["atr-copy-c"].color = 0xAACC44;
+            write(sheet.png(), pngBytes(sheet));
+        });
+        expect("a copy which the game loaded between two saves", both);
+        once([] {
+            check(first != second, "there are two copies");
+            auto const shown = sheet;
+            sheet["atr-copy-b"].color = 0xEE66CC;
+            write(sheet.png(), pngBytes(sheet));
+            auto const image = new CCImage;
+            image->initWithImageFile(slashes(sheet.png()).c_str());
+            // Without this, the game would use the same name again.
+            auto const old = std::exchange(second->m_uName, 0);
+            second->initWithImage(image);
+            image->release();
+            ccGLDeleteTexture(old);
+            sheet = shown;
+            sheet["atr-copy-c"].color = 0xCCEE66;
+            write(sheet.png(), pngBytes(sheet));
+        });
+        expect("a texture which another mod filled again between two saves", both);
+        once([] { unload(sheet); CCTextureCache::sharedTextureCache()->removeTexture(second); });
+    }
+
+    void imagesChosenByTheCaller() {
+        static Sheet sheet{"caller", 32, 32, {{"atr-caller-a", 0xCC8800, 0, 0, 12, 12}, {"atr-caller-b", 0x0088CC, 16, 0, 12, 12}}};
+        static auto const image = root() / ("a-caller" + qualitySuffix() + ".png");
+        static bool byTexture;
+        auto const loadBoth = [] {
+            constexpr auto name = "atr-scenarios/a-caller.png";
+            if (byTexture) frameCache()->addSpriteFramesWithFile(sheet.resource().c_str(), CCTextureCache::sharedTextureCache()->addImage(name, false));
+            else frameCache()->addSpriteFramesWithFile(sheet.resource().c_str(), name);
+        };
+        for (bool const texture : {false, true}) {
+            once([=, this] {
+                byTexture = texture;
+                // The plist names an image with other colors.
+                write(sheet.png(), pngBytes({"", 32, 32, {}}));
+                write(sheet.plist(), plistText(sheet));
+                write(image, pngBytes(sheet));
+                loadBoth();
+                for (auto const& frame : sheet.frames) addSprite(sheet, frame.name);
+                check(allShow(), byTexture ? "a sheet is loaded with a texture of its own" : "a sheet is loaded with another image than its plist names");
+            });
+            wait(60);
+            once([this] {
+                auto const before = sheet;
+                std::swap(sheet["atr-caller-a"].x, sheet["atr-caller-b"].x);
+                allowOnly({before, sheet});
+                write(image, pngBytes(sheet));
+                write(sheet.plist(), plistText(sheet));
+            });
+            expect("both files are edited", [this] { return allShow(); });
+            neverBroken("the plist is applied together with the image on screen");
+            once([=, this] {
+                removeSprites();
+                unload(sheet);
+                loadBoth();
+                for (auto const& frame : sheet.frames) addSprite(sheet, frame.name);
+                check(allShow(), "the game loads the new version afterwards");
+                removeSprites();
+                unload(sheet);
+            });
+        }
+    }
+
+    void sheetsWhichGetAnotherImage() {
+        static Sheet sheet{"mover", 32, 32, {{"atr-mover-a", 0x7711BB, 0, 0, 12, 12}, {"atr-mover-b", 0x11BB77, 16, 16, 12, 12}}};
+        static Sheet other{"mover-other", 64, 64, {{"atr-mover-other", 0xBB7711, 0, 0, 10, 10}}};
+        static auto const target = root() / ("mover-target" + qualitySuffix() + ".png");
+        once([this] {
+            save(sheet); save(other);
+            load(sheet); load(other);
+            for (auto const& frame : sheet.frames) addSprite(sheet, frame.name);
+            addSprite(other, "atr-mover-other");
+        });
+        wait(60);
+        once([this] {
+            auto const before = sheet;
+            sheet.width = sheet.height = 48;
+            sheet["atr-mover-a"].x = 30; sheet["atr-mover-b"].y = 34;
+            allowOnly({before, sheet, other});
+            write(target, pngBytes(sheet));
+            write(sheet.png(), pngBytes({"", 16, 16, {}}));
+            write(sheet.plist(), plistText(sheet, "mover-target"));
+        });
+        expect("a sheet moves to another image while the old one becomes too small for it", [this] { return allShow(); });
+        neverBroken("no frame mixed the two images");
+        once([this] {
+            auto const before = sheet;
+            sheet.width = sheet.height = 24;
+            sheet["atr-mover-a"].x = 0; sheet["atr-mover-b"].x = 12; sheet["atr-mover-b"].y = 12;
+            allowOnly({before, sheet, other});
+            write(target, pngBytes(sheet));
+            write(sheet.plist(), plistText(sheet, "mover-missing"));
+        });
+        wait(300);
+        once([this] {
+            check(!allShow(), "a plist which names a missing image keeps the old one waiting");
+            write(sheet.plist(), plistText(sheet, "mover-target"));
+        });
+        expect("both are applied once it names the right one", [this] { return allShow(); });
+        neverBroken("the smaller image was not shown with the old layout");
+        once([this] {
+            auto const before = sheet;
+            sheet["atr-mover-a"].x = 20; sheet["atr-mover-a"].y = 20; sheet["atr-mover-b"].x = 40; sheet["atr-mover-b"].y = 40;
+            allowOnly({before, sheet, other});
+            auto together = other;
+            together.frames.append_range(sheet.frames);
+            startWriter([image = pngBytes(together), text = plistText(sheet, other.name)] {
+                write(other.png(), image.substr(0, image.size() / 2));
+                write(sheet.plist(), text);
+                sleep(150);
+                write(other.png(), image);
+            });
+        });
+        expect("a sheet moves to an image which is being saved", [this] { return allShow(); });
+        neverBroken("it waits for the new version of that image");
+        once([this] { removeSprites(); unload(sheet); unload(other); });
+    }
+
+    void namesOfNewFiles() {
+        if (qualitySuffix().empty()) return;
+        auto const lookUp = [] { return std::string(CCFileUtils::sharedFileUtils()->fullPathForFilename("atr-scenarios/quality.png", false)); };
+        once([=] {
+            write(root() / "quality.png", "x");
+            check(lookUp().ends_with("quality.png"), "a file which only exists in low quality: " + lookUp());
+            write(root() / ("quality" + qualitySuffix() + ".png"), "x");
+        });
+        expect("the game finds a better version which is added later", [=] { return lookUp().ends_with(qualitySuffix() + ".png"); });
+    }
+
+    void editsWhichWereGivenUp() {
+        static Sheet damaged{"late-image", 32, 32, {{"atr-late-a", 0x5599DD, 0, 0, 12, 12}, {"atr-late-b", 0xDD9955, 16, 0, 12, 12}}};
+        static Sheet half{"late-plist", 32, 32, {{"atr-late-c", 0x99DD55, 0, 0, 12, 12}, {"atr-late-d", 0x9955DD, 16, 0, 12, 12}}};
+        static Sheet moving{"late-move", 32, 32, {{"atr-late-e", 0x55DD99, 0, 0, 12, 12}, {"atr-late-f", 0xDD5599, 16, 0, 12, 12}}};
+        once([this] {
+            for (auto const sheet : {&damaged, &half, &moving}) {
+                save(*sheet);
+                load(*sheet);
+                for (auto const& frame : sheet->frames) addSprite(*sheet, frame.name);
+            }
+        });
+        wait(60);
+        once([this] {
+            std::vector<Sheet> versions{damaged, half, moving};
+            for (auto const sheet : {&damaged, &half, &moving}) std::swap(sheet->frames[0].x, sheet->frames[1].x);
+            half.width = 64;
+            versions.insert(versions.end(), {damaged, half, moving});
+            allowOnly(versions);
+            auto bytes = pngBytes(damaged);
+            bytes[bytes.size() / 2] ^= 0x55;
+            write(damaged.png(), bytes);
+            write(damaged.plist(), plistText(damaged));
+            write(half.png(), pngBytes(half));
+            write(half.plist(), plistText(half).substr(0, 200));
+            write(moving.plist(), plistText(moving, "late-target"));
+        });
+        // After eight seconds, nothing is tried anymore until another file is saved.
+        wait(8700);
+        once([] {
+            check(!shownNow(damaged) && !shownNow(half) && !shownNow(moving), "edits which cannot be applied stay away");
+            write(damaged.png(), pngBytes(damaged));
+        });
+        expect("a damaged image is repaired after a long time", [] { return shownNow(damaged); });
+        once([] { write(half.plist(), plistText(half)); });
+        expect("a plist is completed after a long time", [] { return shownNow(half); });
+        once([] { write(root() / ("late-target" + qualitySuffix() + ".png"), pngBytes(moving)); });
+        expect("a missing image appears after a long time", [this] { return allShow(); });
+        neverBroken("no frame mixed the old and new layout in all that time");
+        once([this] { removeSprites(); for (auto const sheet : {&damaged, &half, &moving}) unload(*sheet); });
     }
 
     void doubledResolution() {
@@ -1586,11 +1860,17 @@ private:
         sheetsUnloadedDuringAnEdit();
         imagesOnOtherComputers();
         framesBeyondTheirImage();
+        savesInUnusualOrder();
+        copiesOfOneImage();
+        imagesChosenByTheCaller();
+        sheetsWhichGetAnotherImage();
+        namesOfNewFiles();
         doubledResolution();
         translucentPixels();
         savesDuringReloads();
         largeImages();
         manySprites();
+        editsWhichWereGivenUp();
         once([this] { if (m_writer.joinable()) m_writer.join(); finish(); });
     }
 
