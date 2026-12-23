@@ -112,11 +112,15 @@ struct Sheet {
     std::string name;
     int width = 0, height = 0;
     std::vector<Frame> frames;
+    // Instead of the one for the current quality, or of the test folder.
+    std::string suffix;
+    fs::path folder;
 
-    fs::path png() const { return root() / (name + qualitySuffix() + ".png"); }
-    fs::path plist() const { return root() / (name + qualitySuffix() + ".plist"); }
-    /** The name that the game would use; it adds the suffix itself. */
-    std::string resource() const { return "atr-scenarios/" + name + ".plist"; }
+    std::string file() const { return name + (suffix.empty() ? qualitySuffix() : suffix); }
+    fs::path png() const { return (folder.empty() ? root() : folder) / (file() + ".png"); }
+    fs::path plist() const { return (folder.empty() ? root() : folder) / (file() + ".plist"); }
+    /** The name that the game would use; it adds the usual suffix itself. */
+    std::string resource() const { return "atr-scenarios/" + name + suffix + ".plist"; }
     Frame& operator[](std::string_view frame) { return *std::ranges::find(frames, frame, &Frame::name); }
 };
 
@@ -159,7 +163,7 @@ std::string plistText(Sheet const& sheet, std::string const& imageOf = {}) {
     return fmt::format("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple Computer//DTD PLIST 1.0//EN\" "
         "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>frames</key><dict>\n{}</dict>"
         "<key>metadata</key><dict><key>format</key><integer>3</integer><key>textureFileName</key><string>{}</string>"
-        "</dict></dict></plist>\n", frames, "atr-scenarios/" + (imageOf.empty() ? sheet.name : imageOf) + qualitySuffix() + ".png");
+        "</dict></dict></plist>\n", frames, "atr-scenarios/" + (imageOf.empty() ? sheet.file() : imageOf + qualitySuffix()) + ".png");
 }
 
 void write(fs::path const& path, std::string const& bytes) {
@@ -204,6 +208,8 @@ std::vector<Color> pixelsOf(CCTexture2D* texture) {
     return pixels;
 }
 
+constexpr GLenum kLodBias = 0x8501, kAnisotropy = 0x84FE;
+
 /** Give a texture storage whose size cannot be changed, like Async Load API and Extra High Quality do. */
 void useFixedStorage(CCTexture2D* texture) {
     using TexStorage = void(APIENTRY*)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
@@ -218,6 +224,8 @@ void useFixedStorage(CCTexture2D* texture) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameterf(GL_TEXTURE_2D, kLodBias, -.25f);
+    glTexParameterf(GL_TEXTURE_2D, kAnisotropy, 4);
     ccGLDeleteTexture(texture->m_uName);
     texture->m_uName = name;
 }
@@ -1010,6 +1018,29 @@ private:
         expect("the sprite follows its name to another frame", [] { return shows(sprite, sheet["atr-real-b"]); });
         once([this] {
             check(allShow(), "a sprite using the real name stays with its frame");
+            // Looking up a name says nothing about sprites with another frame, or later ones.
+            frameCache()->spriteFrameByName("atr-alias");
+            m_sprites.push_back({&sheet, "atr-real-a", CCSprite::createWithSpriteFrame(frameOf("atr-real-a"))});
+            addChild(m_sprites.back().sprite);
+            frameCache()->spriteFrameByName("atr-alias");
+        });
+        wait(20);
+        once([this] {
+            m_sprites.push_back({&sheet, "atr-real-b", CCSprite::createWithSpriteFrame(frameOf("atr-real-b"))});
+            addChild(m_sprites.back().sprite);
+            sheet["atr-real-b"].aliases.clear();
+            sheet["atr-real-a"].aliases = {"atr-alias"};
+            sheet["atr-real-a"].y = 12;
+            save(sheet);
+        });
+        expect("sprites which only have the same frame keep it when the name moves", [this] { return allShow() && shows(sprite, sheet["atr-real-a"]); });
+        once([this] {
+            sheet["atr-real-a"].aliases.clear();
+            sheet["atr-real-b"].aliases = {"atr-alias"};
+            save(sheet);
+        });
+        expect("and when it moves back", [this] { return allShow() && shows(sprite, sheet["atr-real-b"]); });
+        once([this] {
             // The names go while a sprite still uses one of them.
             removeSprites();
             unload(sheet);
@@ -1031,7 +1062,7 @@ private:
             addSprite(sheet, "atr-real-a");
             // The alternative name now has a frame of its own, and an alias uses the name of a frame.
             sheet["atr-real-b"].aliases = {"atr-real-a"};
-            sheet.frames.push_back({"atr-alias", 0x55EE88, 2, 16, 11, 9});
+            sheet.frames.push_back({"atr-alias", 0x55EE88, 2, 22, 11, 9});
             save(sheet);
         });
         expect("an alternative name becomes a frame", [this] {
@@ -1246,9 +1277,12 @@ private:
                 glBindTexture(GL_TEXTURE_2D, texture->getName());
                 glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &filter);
                 glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrap);
+                float bias = 0, anisotropy = 0;
+                glGetTexParameterfv(GL_TEXTURE_2D, kLodBias, &bias);
+                glGetTexParameterfv(GL_TEXTURE_2D, kAnisotropy, &anisotropy);
                 glBindTexture(GL_TEXTURE_2D, binding);
-                check(filter == GL_NEAREST && wrap == GL_CLAMP_TO_EDGE && !glIsTexture(name), fmt::format(
-                    "the replacement has the same settings and the old texture is gone ({:#x}, {:#x}, {})", filter, wrap, name));
+                check(filter == GL_NEAREST && wrap == GL_CLAMP_TO_EDGE && bias == -.25f && anisotropy == 4 && !glIsTexture(name), fmt::format(
+                    "the replacement has the same settings and the old texture is gone ({:#x}, {:#x}, {}, {}, {})", filter, wrap, bias, anisotropy, name));
                 // From here on it is an ordinary texture.
                 name = 0;
             });
@@ -1283,6 +1317,32 @@ private:
             removeSprites();
             unload(sheet);
         });
+    }
+
+    void blankSprites() {
+        static Sheet sheet{"blank", 32, 32, {{"atr-blank-a", 0x99EE66, 0, 0, 10, 10}, {"atr-blank-b", 0x6699EE, 16, 0, 8, 8}}};
+        static Frame const back{"atr-blank-a", 0xEE6699, 2, 14, 11, 9};
+        auto const isBlank = [this] { return !frameOf("atr-blank-a") && m_sprites[0].sprite->getTextureRect().size.width == 0; };
+        once([this] {
+            save(sheet);
+            load(sheet);
+            for (auto const& frame : sheet.frames) addSprite(sheet, frame.name);
+            sheet.frames.erase(sheet.frames.begin());
+            save(sheet);
+        });
+        expect("a sprite whose frame is removed becomes blank", isBlank);
+        once([] { sheet.frames.push_back(back); save(sheet); });
+        expect("and shows the frame again when it comes back", [this] { return allShow(); });
+        once([] { sheet.frames.pop_back(); save(sheet); });
+        expect("the frame is removed once more", isBlank);
+        once([this] {
+            m_sprites[0].sprite->setDisplayFrame(frameOf("atr-blank-b"));
+            m_sprites[0].frame = "atr-blank-b";
+            sheet["atr-blank-b"].x = 4; sheet["atr-blank-b"].height = 12;
+            save(sheet);
+        });
+        expect("a blank sprite which gets another frame follows that one", [this] { return allShow(); });
+        once([this] { removeSprites(); unload(sheet); });
     }
 
     void oneImageForTwoPlists() {
@@ -1865,7 +1925,7 @@ private:
     void doubledResolution() {
         // The real mod answers for itself, and does not know this image.
         if (Loader::get()->isModLoaded("snix.extra_high_quality")) return;
-        static Sheet sheet{"doubled", 64, 32, {{"atr-doubled", 0x8822BB, 0, 0, 20, 12, false, 2, -4}}};
+        static Sheet sheet{"doubled", 64, 32, {{"atr-doubled", 0x8822BB, 0, 0, 20, 12, false, 2, -4}}, "-xuhd"};
         once([this] {
             save(sheet);
             load(sheet);
@@ -1888,6 +1948,111 @@ private:
             check(extent.equals(CCSize(60, 14)), fmt::format("they take up {}x{} pixels of the image", extent.width, extent.height));
             g_doubled = nullptr;
             unload(sheet);
+        });
+        // A texture pack can also double the image alone. Then the plist keeps its numbers.
+        static Sheet single{"doubledimage", 64, 32, {{"atr-single", 0xBB2288, 0, 0, 20, 12, false, 2, -4}}};
+        once([this] {
+            write(single.png(), pngBytes({"", 128, 64, {}}));
+            write(single.plist(), plistText(single));
+            load(single);
+            g_doubled = frameOf("atr-single")->getTexture();
+            single["atr-single"].x = 40; single["atr-single"].height = 14;
+            write(single.plist(), plistText(single));
+        });
+        expect("a sheet of which only the image has doubled resolution is edited", [] {
+            auto const frame = frameOf("atr-single");
+            return frame->getRectInPixels().equals(CCRect(40, 0, 20, 14)) && frame->getOffsetInPixels().equals(CCPoint(2, -4)); });
+        once([] {
+            single["atr-single"].x = 50;
+            write(single.plist(), plistText(single));
+        });
+        wait(150);
+        once([] {
+            check(frameOf("atr-single")->getRectInPixels().origin.x == 40, "a frame beyond the doubled image is not applied");
+            g_doubled = nullptr;
+            unload(single);
+        });
+    }
+
+    void batchesWhichKeepTheirImage() {
+        static Sheet sheet{"keeper", 32, 16, {{"atr-keeper", 0x33AA66, 0, 0, 8, 8}}};
+        static Sheet next{"keepernew", 32, 32, {{"atr-keeper", 0xAA3366, 4, 16, 9, 9}}};
+        static CCSprite* other;
+        auto const keepsOld = [this] { return allShow() && m_sprites[0].sprite->getTexture() == m_batch->getTexture(); };
+        once([=, this] {
+            save(sheet);
+            write(next.png(), pngBytes(next));
+            load(sheet);
+            auto const texture = frameOf("atr-keeper")->getTexture();
+            m_batch = CCSpriteBatchNode::createWithTexture(texture, 4);
+            addChild(m_batch);
+            addSprite(sheet, "atr-keeper", m_batch);
+            // This one has nothing to do with the sheet, so the batch cannot get another image.
+            other = CCSprite::createWithTexture(texture);
+            m_batch->addChild(other);
+            write(sheet.plist(), plistText(next));
+        });
+        expect("a sheet changes to another image", [] { return frameOf("atr-keeper")->getTexture()->getPixelsHigh() == 32; });
+        once([=] {
+            check(keepsOld(), "a sprite keeps the old picture if its batch must");
+            next["atr-keeper"].x = 12;
+            write(next.png(), pngBytes(next));
+            write(sheet.plist(), plistText(next));
+        });
+        expect("the sheet is edited again", [] { return frameOf("atr-keeper")->getRectInPixels().origin.x == 12; });
+        once([=, this] {
+            check(keepsOld(), "the sprite still has the old picture");
+            other->removeFromParentAndCleanup(true);
+            m_sprites[0].sheet = &next;
+            next["atr-keeper"].y = 20;
+            write(next.png(), pngBytes(next));
+            write(sheet.plist(), plistText(next));
+        });
+        expect("it changes as soon as the batch can", keepsOld);
+        once([this] { removeSprites(); m_batch->removeFromParentAndCleanup(true); unload(sheet); });
+    }
+
+    void packsWithPartOfASheet() {
+        static auto const folder = gameDirectory() / "atr-pack";
+        static Sheet pack{"layers", 32, 32, {{"atr-layer-a", 0x66CC33, 0, 0, 10, 10}}, "", folder / "atr-scenarios"};
+        static Sheet game{"layers", 32, 32, {{"atr-layer-a", 0x222266, 0, 0, 8, 8}, {"atr-layer-b", 0xCC3366, 12, 0, 10, 10}}};
+        once([this] {
+            fs::create_directories(pack.folder);
+            save(pack); save(game);
+            auto const files = CCFileUtils::sharedFileUtils();
+            files->addPriorityPath(slashes(folder).c_str());
+            files->purgeCachedEntries();
+            g_stack = {&pack, &game};
+            g_stackByDictionary = false;
+            load(game);
+            g_stack.clear();
+            addSprite(pack, "atr-layer-a"); addSprite(game, "atr-layer-b");
+            check(allShow() && atr::resolveResource(game.resource(), false) == pack.plist().lexically_normal(), "a texture pack replaces part of a sheet");
+            game["atr-layer-b"].x = 14; game["atr-layer-b"].width = 6;
+            write(game.plist(), plistText(game));
+        });
+        expect("the plist of the rest is edited", [this] { return allShow(); });
+        once([this] {
+            auto const before = game;
+            game.width = 48;
+            game["atr-layer-b"].x = 34; game["atr-layer-b"].y = 14;
+            allowOnly({pack, before, game});
+            m_allowed[1].frames.erase(m_allowed[1].frames.begin());
+            m_allowed[2].frames.erase(m_allowed[2].frames.begin());
+            save(game);
+        });
+        expect("its image gets a new size", [this] { return allShow(); });
+        neverBroken("no frame mixed the old and new layout below a texture pack");
+        once([this] {
+            removeSprites();
+            unload(pack); unload(game);
+            auto const files = CCFileUtils::sharedFileUtils();
+            files->removeSearchPath(slashes(folder).c_str());
+            files->removeSearchPath((slashes(folder) + "/").c_str());
+            files->purgeCachedEntries();
+            check(atr::resolveResource(game.resource(), false) == game.plist().lexically_normal(), "the texture pack is removed");
+            std::error_code error;
+            fs::remove_all(folder, error);
         });
     }
 
@@ -1938,10 +2103,13 @@ private:
         sheetsOfOtherMods();
         texturesWithFixedStorage();
         framesRemovedWhileShown();
+        blankSprites();
         oneImageForTwoPlists();
         blendingWithAnotherImage();
         childrenInBatches();
         batchesWithASecondTexture();
+        batchesWhichKeepTheirImage();
+        packsWithPartOfASheet();
         particlesFromASheet();
         imagesLoadedInTheBackground();
         halvesWhichWaitForEachOther();
