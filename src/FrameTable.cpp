@@ -274,17 +274,19 @@ void FrameTable::claim(Atlas& atlas, std::string_view name, CCSpriteFrame* frame
         clearAlias(id);
     }
     if (slot.owner == &atlas) return bind(id, frame);
-    if (auto const other = slot.owner) {
-        // Two plists can describe the same image and share its frames.
-        if (idOf(frame) == id) return;
-        // The other sheet's frame has left the cache. Whatever still shows it
-        // must not follow this sheet, which uses the name for something else.
-        if (std::ranges::find(losers, other) == losers.end()) losers.push_back(other);
-        slot.owner = &atlas;
-        while (slot.frame) forgetFrame(slot.frame);
-    }
+    auto const other = slot.owner;
+    // Two plists can describe the same image and share its frames.
+    if (other && idOf(frame) == id) return;
+    if (other && std::ranges::find(losers, other) == losers.end()) losers.push_back(other);
     slot.owner = &atlas;
     atlas.frames.push_back(id);
+    // The frame of another sheet has left the cache, or an edit has removed it.
+    // Whatever still uses it must not follow this sheet, which has something
+    // else under the name. Nor may this sheet seem to be on the other's image.
+    auto objects = slot.older;
+    if (slot.frame) objects.push_back(slot.frame);
+    for (auto const object : objects)
+        if (object != frame && (other || object->m_pobTexture != frame->m_pobTexture)) forgetFrame(object);
     bind(id, frame);
 }
 
