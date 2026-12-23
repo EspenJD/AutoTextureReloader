@@ -21,12 +21,15 @@ using namespace std::chrono_literals;
 constexpr auto kSettle = 8ms;
 // Tools save an image and its plist one after the other; apply them together.
 constexpr auto kQuiet = 35ms;
+// Files which are saved continuously must still show up now and then.
 constexpr auto kLongestQuiet = 400ms;
 // An image with a new size almost always comes with a new plist.
 constexpr auto kPlistExpected = 120ms;
 // Do not mention problems which are likely to be over in a moment.
 constexpr auto kWarnAfter = 500ms;
 constexpr auto kGiveUpAfter = 8s;
+// The game may be reading the old version of a file in the background.
+constexpr auto kLookAgainAfter = 1500ms;
 // Skipping files that are not loaded must not take a noticeable part of a frame.
 constexpr auto kPlanningBudget = 1ms;
 constexpr unsigned kMaxRestarts = 3;
@@ -183,7 +186,12 @@ void LiveReload::update() {
     if (!m_active) m_staging.releaseIfIdle(now);
     // Most frames with something left to do are waiting for another save.
     if (std::ranges::all_of(m_edits, [](auto const& entry) { return entry.second.blocked; })) return;
-    if (!mayApply()) return;
+    if (!mayApply()) {
+        // This can take long, for example until a level ends. The edits stay,
+        // but do not keep hundreds of megabytes for them.
+        if (m_active) drop();
+        return;
+    }
 
     if (m_worker.hasResult()) {
         auto result = m_worker.takeResult();
@@ -202,6 +210,7 @@ void LiveReload::drop() {
     m_worker.cancel();
     m_active.reset();
     m_held.reset();
+    m_waiting.reset();
 }
 
 void LiveReload::note(std::vector<FileEvent> events, Clock::time_point now) {
@@ -209,20 +218,17 @@ void LiveReload::note(std::vector<FileEvent> events, Clock::time_point now) {
     for (auto& [key, edit] : m_edits) {
         if (!edit.blocked) continue;
         edit.blocked = false;
-        edit.first = edit.last = now;
+        edit.attempts = 0;
+        edit.last = now;
         edit.due = now + kSettle;
     }
     bool structural = false;
     for (auto& event : events) {
         structural = structural || event.structural;
         auto& edit = m_edits[std::move(event.key)];
-        // One which has been waiting for long, for example for a level to end,
-        // must not make a new save skip the wait for its other files.
-        auto const first = edit.serial && now - edit.last < kLongestQuiet ? edit.first : now;
         edit = {};
         edit.path = std::move(event.path);
         edit.serial = m_nextSerial++;
-        edit.first = first;
         edit.last = now;
         edit.due = now + kSettle;
     }
@@ -256,8 +262,13 @@ void LiveReload::submitNext(Clock::time_point now) {
             throw;
         }
         if (!job) {
-            // Not loaded, so the game will read the new version when it needs it.
-            edit = m_edits.erase(edit);
+            // Not loaded, so the game will read the new version when it needs
+            // it, unless it is doing so right now.
+            if (auto const again = edit->second.last + kLookAgainAfter; now < again) {
+                edit->second.due = again;
+                edit->second.attempts = 0;
+                ++edit;
+            } else edit = m_edits.erase(edit);
             continue;
         }
         if (now < m_active->notBefore) { ++edit; continue; }
@@ -275,10 +286,8 @@ std::uint64_t LiveReload::cover(FileKey const& key) {
     auto const serial = edit != m_edits.end() ? edit->second.serial : 0;
     m_active->files.emplace_back(key, serial);
     if (!serial) return 0;
-    m_active->first = std::min(m_active->first, edit->second.first);
-    // After a failure the wait is for another reason and can be long.
-    if (!edit->second.blocked && !edit->second.attempts)
-        m_active->notBefore = std::max(m_active->notBefore, edit->second.due);
+    // Its own time to try again can be much later, for example after a failure.
+    m_active->notBefore = std::max(m_active->notBefore, edit->second.last + kSettle);
     return serial;
 }
 
@@ -381,9 +390,16 @@ bool LiveReload::isOutdated() const {
     });
 }
 
+/** Whether a related file which had not been saved when the job began has been saved since. */
+bool LiveReload::hasNewPartner() const {
+    return std::ranges::any_of(m_active->files, [this](auto const& file) {
+        return !file.second && m_edits.contains(file.first);
+    });
+}
+
 void LiveReload::finish(ReloadResult result, Clock::time_point now) {
-    // Files which are saved continuously must still show up now and then.
-    if (m_restarts < kMaxRestarts && isOutdated()) {
+    // A new job always covers a new partner, so only the other case can go on forever.
+    if (hasNewPartner() || (m_restarts < kMaxRestarts && isOutdated())) {
         ++m_restarts;
         m_active.reset();
         return;
@@ -397,15 +413,19 @@ void LiveReload::finish(ReloadResult result, Clock::time_point now) {
     }
     // An image which belongs to no sheet has no other files to wait for.
     auto const alone = result.image && m_active->files.size() == 1;
-    if (!alone && now - m_lastEvent < kQuiet && now - m_active->first < kLongestQuiet) {
-        m_held = std::move(result);
-        return;
+    if (!alone && now - m_lastEvent < kQuiet) {
+        if (!m_waiting) m_waiting = now;
+        if (now - *m_waiting < kLongestQuiet) {
+            m_held = std::move(result);
+            return;
+        }
     }
     if (apply(result, now) == Outcome::Hold) {
         m_held = std::move(result);
         return;
     }
     m_active.reset();
+    m_waiting.reset();
     m_restarts = 0;
 }
 
@@ -438,10 +458,15 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
     auto& frames = FrameTable::get();
     auto const& active = *m_active;
     auto image = result.image ? &*result.image : nullptr;
+    if (!image && result.atlases.empty()) {
+        for (auto const& [key, serial] : active.files) if (serial) fail(key, LoadStatus::Retry, "out of memory", now);
+        return Outcome::Done;
+    }
     if (image && image->status != LoadStatus::Ok) {
         fail(active.imageKey, image->status, image->message, now);
-        if (image->status == LoadStatus::Retry) {
-            for (auto const& atlas : result.atlases) if (atlas.edited) postpone(atlas.key);
+        // The plists describe the new image. Without it, keep what is on screen.
+        if (m_edits.contains(active.imageKey)) {
+            waitFor(active.imageKey);
             return Outcome::Done;
         }
         image = nullptr;
@@ -460,7 +485,8 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
         });
     }
 
-    bool plistArrived = false, waitForPlist = false;
+    bool plistArrived = false;
+    FileKey const* missingPlist = nullptr;
     auto const imageEdit = m_edits.find(active.imageKey);
     for (auto const& atlas : result.atlases) {
         if (!atlas.edited) continue;
@@ -472,12 +498,14 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
             continue;
         }
         fail(atlas.key, atlas.status, atlas.message, now);
-        // New pixels alone are fine, but another layout needs its plist.
-        waitForPlist = waitForPlist || (resized && atlas.status == LoadStatus::Retry);
+        // An image with a new size needs its plist. One with the same size may
+        // have another layout too, but probably does not if this takes longer.
+        auto const edit = m_edits.find(atlas.key);
+        if (image && edit != m_edits.end()
+            && (resized || (!edit->second.blocked && now - edit->second.failing < kWarnAfter))) missingPlist = &atlas.key;
     }
-    if (waitForPlist) {
-        postpone(active.imageKey);
-        for (auto const& atlas : result.atlases) if (atlas.edited) postpone(atlas.key);
+    if (missingPlist) {
+        waitFor(*missingPlist);
         return Outcome::Done;
     }
 
@@ -490,14 +518,29 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
                 return candidate.key == key && candidate.status == LoadStatus::Ok;
             });
             auto const fresh = loaded != result.atlases.end() ? &*loaded : nullptr;
-            // This plist is moving on to another image, or is no atlas any more.
-            if (fresh && fresh->edited && (fresh->notAtlas || fresh->document->textureName() != atlas.textureName)) continue;
-            auto const document = fresh ? fresh->document : atlas.applied;
-            auto const needed = document ? CCSize(document->requiredWidth(), document->requiredHeight()) : frames.extentOf(atlas);
-            if (needed.width <= pixels->width + .01f && needed.height <= pixels->height + .01f) continue;
+            auto document = fresh ? fresh->document : atlas.applied;
+            if (fresh && fresh->edited) {
+                if (fresh->notAtlas) continue;
+                if (document->textureName() != atlas.textureName) {
+                    auto const next = resolveImage(atlas.path, document->textureName());
+                    std::error_code error;
+                    if (fileKey(next) != active.imageKey) {
+                        // This plist is moving on, unless its other image is missing.
+                        if (std::filesystem::is_regular_file(next, error)) continue;
+                        document = atlas.applied;
+                    }
+                }
+            }
+            auto const extent = frames.extentOf(atlas);
+            auto const needed = document ? CCSize(document->requiredWidth(), document->requiredHeight()) : extent;
+            auto const texture = frames.textureOf(atlas);
+            // Some texture packs have frames which reach beyond their image.
+            auto const before = overhang(extent, texture->getPixelsWide(), texture->getPixelsHigh());
+            auto const after = overhang(needed, pixels->width, pixels->height);
+            if (after.width <= before.width + .01f && after.height <= before.height + .01f) continue;
             fail(active.imageKey, LoadStatus::Retry, fmt::format("its new size {}x{} is too small for the frames in {}",
                 pixels->width, pixels->height, toUtf8(atlas.path.filename())), now);
-            for (auto const& other : result.atlases) if (other.edited) postpone(other.key);
+            waitFor(active.imageKey);
             return Outcome::Done;
         }
         // fail() can have dropped the edit, so do not reuse imageEdit.
@@ -536,7 +579,9 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
             // The textures before it have changed all the same.
             SpriteTracker::get().refresh({}, resizedTextures);
             fail(active.imageKey, LoadStatus::Retry, problem, now);
-            for (auto const& atlas : result.atlases) if (atlas.edited) postpone(atlas.key);
+            waitFor(active.imageKey);
+            // The GPU has probably run out of memory.
+            m_staging.release();
             return Outcome::Done;
         }
 
@@ -564,7 +609,7 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
     if (image || committed) {
         geode::log::debug("Applied {}", geode::utils::string::wideToUtf8(active.files.front().first));
         // An edit which did not fit before may do so now.
-        for (auto& [key, edit] : m_edits) edit.blocked = false;
+        for (auto& [key, edit] : m_edits) edit.blocked = edit.blocked && edit.broken;
     }
     return Outcome::Done;
 }
@@ -581,8 +626,11 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
     // The differences only hold if the version they refer to is still current.
     auto differences = atlas->applied && atlas->applied == result.previous && !result.notAtlas ? &result.changes : nullptr;
     auto texture = frames.textureOf(*atlas);
+    // Some texture packs have frames which reach beyond their image.
+    auto allowed = texture ? overhang(frames.extentOf(*atlas), texture->getPixelsWide(), texture->getPixelsHigh()) : CCSize();
     if (!result.notAtlas && (!texture || document->textureName() != atlas->textureName)) {
-        auto const path = resolveImage(atlas->path, document->textureName());
+        auto const& imageName = document->textureName();
+        auto const path = resolveImage(atlas->path, imageName);
         auto const key = fileKey(path);
         if (!texture || key != fileKey(imageOf(*atlas, texture))) {
             if (!isInside(key, s_root))
@@ -599,12 +647,19 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
                 "its image " + toUtf8(path.filename()) + " cannot be loaded", now);
             texture = next;
             differences = nullptr;
+            allowed = CCSize();
         }
+        if (!imageName.empty() && fileKey(resolveResource(imageName, false)) != key) geode::log::warn(
+            "{} names the image \"{}\". The game will not find that after a restart, because names are relative to Resources",
+            toUtf8(atlas->path), imageName);
     }
-    if (!result.notAtlas && (document->requiredWidth() > texture->getPixelsWide() + .01f
-            || document->requiredHeight() > texture->getPixelsHigh() + .01f))
-        return fail(result.key, LoadStatus::Retry, fmt::format("its frames do not fit into the {}x{} image",
-            texture->getPixelsWide(), texture->getPixelsHigh()), now);
+    if (!result.notAtlas) {
+        CCSize const needed(document->requiredWidth(), document->requiredHeight());
+        auto const missing = overhang(needed, texture->getPixelsWide(), texture->getPixelsHigh());
+        if (missing.width > allowed.width + .01f || missing.height > allowed.height + .01f)
+            return fail(result.key, LoadStatus::Retry, fmt::format("its frames do not fit into the {}x{} image",
+                texture->getPixelsWide(), texture->getPixelsHigh()), now);
+    }
 
     frames.apply(*atlas, std::move(document), differences, texture, changes);
     ++diagnostics::counters().atlasCommits;
@@ -616,24 +671,32 @@ void LiveReload::fail(FileKey const& key, LoadStatus status, std::string const& 
     // A newer version of the file has not been tried yet.
     if (found == m_edits.end() || !isLatest(*found)) return;
     auto& edit = found->second;
-    // A deleted file changes nothing on screen, and one which is being
-    // replaced is reported again as soon as it exists.
-    if (status == LoadStatus::Missing) { m_edits.erase(found); return; }
-    auto const age = now - edit.last;
-    edit.blocked = status == LoadStatus::Invalid || age > kGiveUpAfter;
+    if (!edit.attempts) edit.failing = now;
+    auto const age = now - edit.failing;
+    // It may be about to be replaced. Otherwise it was deleted, which changes
+    // nothing on screen.
+    if (status == LoadStatus::Missing && age > kWarnAfter) { m_edits.erase(found); return; }
+    edit.broken = status == LoadStatus::Invalid;
+    edit.blocked = edit.broken || age > kGiveUpAfter;
     edit.due = now + 25ms * (1u << std::min(edit.attempts++, 4u));
-    if (edit.warned || (!edit.blocked && age < kWarnAfter)) return;
+    if (edit.warned || status == LoadStatus::Missing || (!edit.blocked && age < kWarnAfter)) return;
     edit.warned = true;
     geode::log::warn("{} is not applied yet: {}", toUtf8(edit.path), message);
 }
 
-/** Try an edit again together with one that has just failed. */
-void LiveReload::postpone(FileKey const& key) {
-    auto const edit = m_edits.find(key);
-    if (edit == m_edits.end()) return;
-    for (auto const& [file, serial] : m_active->files)
-        if (auto const other = m_edits.find(file); other != m_edits.end())
-            edit->second.due = std::max(edit->second.due, other->second.due);
+/**
+ * Keep all edits of the active job for later, because one of them has just
+ * failed and the others belong to it. They are tried again and given up together.
+ */
+void LiveReload::waitFor(FileKey const& failed) {
+    auto const reason = m_edits.find(failed);
+    if (reason == m_edits.end()) return;
+    for (auto const& [file, serial] : m_active->files) {
+        auto const edit = m_edits.find(file);
+        if (edit == m_edits.end() || edit == reason) continue;
+        edit->second.due = std::max(edit->second.due, reason->second.due);
+        edit->second.blocked = edit->second.blocked || reason->second.blocked;
+    }
 }
 
 /** The loaded textures whose pixels come from an image file. */
@@ -667,18 +730,13 @@ std::filesystem::path LiveReload::imageOf(Atlas const& atlas, CCTexture2D* textu
 std::filesystem::path LiveReload::resolveImage(std::filesystem::path const& plist, std::string const& name) {
     // Without metadata Cocos uses the image next to the plist.
     if (name.empty()) return std::filesystem::path(plist).replace_extension(L".png");
-    auto const relative = decodePath(name);
-    if (relative.is_absolute()) return relative;
-    // Names are relative to the plist, except that the plists in icons/ name
-    // their image as "icons/...".
+    // The game looks for it as for any other resource, so the plists in icons/
+    // name their image as "icons/...".
     std::error_code error;
-    auto const beside = plist.parent_path() / relative;
-    if (std::filesystem::is_regular_file(beside, error)) return beside;
-    for (auto const exactName : {true, false}) {
-        auto const path = resolveResource(name, exactName);
-        if (std::filesystem::is_regular_file(path, error)) return path;
-    }
-    return beside;
+    auto const path = resolveResource(name, false);
+    if (std::filesystem::is_regular_file(path, error)) return path;
+    // The game would not find this one, but it is obvious what was meant.
+    return plist.parent_path() / decodePath(name);
 }
 
 /** The tiles of the image which a texture currently shows, if known. */

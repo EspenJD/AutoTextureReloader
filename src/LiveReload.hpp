@@ -48,12 +48,16 @@ private:
     struct Edit {
         std::filesystem::path path;
         std::uint64_t serial = 0;
-        Clock::time_point first, last;
+        Clock::time_point last;
         // When to try (again).
         Clock::time_point due;
         unsigned attempts = 0;
+        // When the first of them failed.
+        Clock::time_point failing{};
         // Nothing more can be done until something else is saved.
         bool blocked = false;
+        // The contents of the file itself are to blame.
+        bool broken = false;
         bool warned = false;
         // A file can be loaded twice, with and without premultiplied alpha.
         unsigned finishedVariants = 0;
@@ -65,8 +69,6 @@ private:
         std::uint64_t id = 0;
         FileKey imageKey;
         bool premultiplied = false;
-        // When the oldest of its edits was saved.
-        Clock::time_point first = Clock::time_point::max();
         // Every file which matters to the result and the serial of its edit,
         // or zero, to notice files which are saved (again) meanwhile.
         std::vector<std::pair<FileKey, std::uint64_t>> files;
@@ -103,7 +105,7 @@ private:
     Outcome apply(ReloadResult& result, Clock::time_point now);
     void applyAtlas(AtlasResult& result, std::vector<FrameChange>& changes, Clock::time_point now);
     void fail(FileKey const& key, LoadStatus status, std::string const& message, Clock::time_point now);
-    void postpone(FileKey const& key);
+    void waitFor(FileKey const& failed);
     void drop();
 
     std::vector<cocos2d::CCTexture2D*> texturesFrom(FileKey const& image);
@@ -123,6 +125,8 @@ private:
     // A finished job waiting for the rest of a group of saves, or for its
     // pixels to be staged.
     std::optional<ReloadResult> m_held;
+    // Since when, even if it was replaced by the result of a newer save.
+    std::optional<Clock::time_point> m_waiting;
     unsigned m_restarts = 0;
     // During a native reload, the scene which was running when it began.
     std::optional<unsigned> m_reloadedScene;
