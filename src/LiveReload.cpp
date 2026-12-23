@@ -39,16 +39,15 @@ std::string_view lastComponent(std::string_view path) {
     return slash == path.npos ? path : path.substr(slash + 1);
 }
 
-/** A file name without its extension and -hd/-uhd suffix. */
+/** A file name without its extension and quality suffix. */
 template <class Char>
 std::basic_string_view<Char> stem(std::basic_string_view<Char> name) {
     if (auto const dot = name.rfind(Char('.')); dot != name.npos) name = name.substr(0, dot);
-    for (std::size_t const length : {4, 3}) {
-        if (name.size() < length) continue;
-        auto const suffix = name.substr(name.size() - length);
-        auto const lower = [&](std::size_t i) { return suffix[i] | 32; };
-        if (suffix[0] == '-' && (length == 3 || lower(1) == 'u') && lower(length - 2) == 'h' && lower(length - 1) == 'd')
-            return name.substr(0, name.size() - length);
+    for (std::string_view const suffix : {"-xuhd", "-uhd", "-hd"}) {
+        if (name.size() < suffix.size()) continue;
+        auto const rest = name.size() - suffix.size();
+        if (std::ranges::equal(name.substr(rest), suffix, [](Char a, char b) { return (a | 32) == b; }))
+            return name.substr(0, rest);
     }
     return name;
 }
@@ -76,6 +75,20 @@ void forEachEntry(CCDictionary* dictionary, Visit&& visit) {
 CCDictionary* cachedTextures() {
     auto const cache = CCTextureCache::sharedTextureCache();
     return cache ? cache->m_pTextures : nullptr;
+}
+
+/** Whether the game or another mod has loaded a plist, no matter how. */
+bool isLoadedSheet(FileKey const& plist) {
+    auto const names = CCSpriteFrameCache::sharedSpriteFrameCache()->m_pLoadedFileNames;
+    return names && std::ranges::any_of(*names, [&](std::string const& name) {
+        return mayReferTo(name, plist) && (fileKey(resolveResource(name, false)) == plist
+            || fileKey(resolveResource(name, true)) == plist);
+    });
+}
+
+/** How far the frames of a sheet reach beyond its image. */
+CCSize overhang(CCSize const& needed, unsigned width, unsigned height) {
+    return {std::max(0.f, needed.width - width), std::max(0.f, needed.height - height)};
 }
 
 bool contains(auto const& range, auto const& value) { return std::ranges::find(range, value) != range.end(); }
@@ -293,19 +306,24 @@ std::optional<ReloadJob> LiveReload::plan(FileKey const& key, Edit const& edit) 
     // The game also caches parsed plists, loaded or not.
     forgetContent(key);
     auto const atlas = frames.find(key);
-    if (!atlas) return std::nullopt;
-    auto const texture = frames.textureOf(*atlas);
-    m_active->imageKey = fileKey(imageOf(*atlas, texture));
-    if (auto const image = m_edits.find(m_active->imageKey); image != m_edits.end() && !image->second.blocked) {
+    auto const texture = atlas ? frames.textureOf(*atlas) : nullptr;
+    m_active->imageKey = fileKey(atlas ? imageOf(*atlas, texture) : resolveImage(edit.path, {}));
+    // Another mod can have loaded it without the game's own function. What it
+    // contains is only known once it has been read; see findSheets(). Cocos
+    // sometimes forgets which plists it has loaded, but not their images.
+    if (!atlas && !isLoadedSheet(key) && texturesFrom(m_active->imageKey).empty()) return std::nullopt;
+    // As long as the image cannot be used, the plist has to wait as well.
+    if (auto const image = m_edits.find(m_active->imageKey); image != m_edits.end()) {
         auto const textures = unfinished(image->first, image->second);
-        if (contains(textures, texture)) {
+        if (atlas ? contains(textures, texture) : !textures.empty()) {
+            if (image->second.attempts) m_active->notBefore = image->second.due;
             planImage(image->second, textures, job);
             return job;
         }
     }
     cover(key);
     cover(m_active->imageKey);
-    job.atlases.push_back({atlas->path, key, atlas->applied, true});
+    job.atlases.push_back({edit.path, key, atlas ? atlas->applied : nullptr, true, !atlas});
     return job;
 }
 
@@ -333,14 +351,21 @@ void LiveReload::planImage(Edit const& edit, std::vector<CCTexture2D*> const& te
     else if (!request.applied && size >= kStageFrom) job.staging = m_staging.acquire(size);
 
     auto& frames = FrameTable::get();
+    auto const add = [&](std::filesystem::path const& path, FileKey const& key, Atlas const* atlas) {
+        auto const edited = cover(key) != 0;
+        if (edited) forgetContent(key);
+        job.atlases.push_back({path, key, atlas ? atlas->applied : nullptr, edited, !atlas});
+    };
     for (auto const& [key, atlas] : frames.atlases()) {
         auto const texture = frames.textureOf(atlas);
-        if (!contains(textures, texture) || texture->hasPremultipliedAlpha() != request.premultiplied) continue;
-        auto const saved = m_edits.find(key);
-        auto const edited = cover(key) && !saved->second.blocked;
-        if (edited) forgetContent(key);
-        job.atlases.push_back({atlas.path, key, atlas.applied, edited});
+        if (contains(textures, texture) && texture->hasPremultipliedAlpha() == request.premultiplied)
+            add(atlas.path, key, &atlas);
     }
+    // The sheet of another mod, which nearly always has the name of its image.
+    auto const plist = std::filesystem::path(edit.path).replace_extension(L".plist");
+    std::error_code error;
+    if (auto const key = fileKey(plist); !frames.find(key)
+        && (m_edits.contains(key) || std::filesystem::is_regular_file(plist, error))) add(plist, key, nullptr);
     job.image = std::move(request);
 }
 
@@ -363,6 +388,13 @@ void LiveReload::finish(ReloadResult result, Clock::time_point now) {
         m_active.reset();
         return;
     }
+    // The game may have unloaded some of these sheets in the meantime.
+    FrameTable::get().removeUnloaded();
+    if (!std::exchange(m_active->searchedSheets, true) && findSheets(result)) {
+        // Now it is known which other files these belong to.
+        m_active.reset();
+        return;
+    }
     // An image which belongs to no sheet has no other files to wait for.
     auto const alone = result.image && m_active->files.size() == 1;
     if (!alone && now - m_lastEvent < kQuiet && now - m_active->first < kLongestQuiet) {
@@ -375,6 +407,31 @@ void LiveReload::finish(ReloadResult result, Clock::time_point now) {
     }
     m_active.reset();
     m_restarts = 0;
+}
+
+/**
+ * Get to know sheets which another mod loaded, now that their plists have been
+ * read. Returns whether there were any new ones.
+ */
+bool LiveReload::findSheets(ReloadResult const& result) {
+    auto& frames = FrameTable::get();
+    bool found = false;
+    for (auto const& loaded : result.atlases) {
+        auto const known = frames.find(loaded.key);
+        if (!loaded.document || (known && !known->incomplete)) continue;
+        // The plist may have been changed to use another image than the one on screen.
+        auto textures = texturesFrom(m_active->imageKey);
+        if (auto const image = fileKey(resolveImage(loaded.path, loaded.document->textureName())); image != m_active->imageKey)
+            for (auto const texture : texturesFrom(image)) textures.push_back(texture);
+        found = frames.adopt(loaded.path, loaded.key, *loaded.document, [&](CCTexture2D* texture) {
+            if (contains(textures, texture)) return true;
+            // The game removes an icon's texture from its cache and keeps the frames.
+            bool cached = false;
+            forEachEntry(cachedTextures(), [&](std::string_view, CCObject* object) { cached = cached || object == texture; });
+            return !cached;
+        }) || found;
+    }
+    return found;
 }
 
 LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point now) {

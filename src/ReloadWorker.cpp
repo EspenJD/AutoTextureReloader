@@ -131,7 +131,7 @@ ReloadResult ReloadWorker::load(ReloadJob const& job, ImageDecoder& decoder) {
         for (auto const& request : job.atlases) {
             if (!current(job.id)) break;
             // An unchanged atlas is only needed to check that it still fits.
-            if (!request.edited && (!resized || request.applied)) continue;
+            if (!request.edited && !request.unknown && (!resized || request.applied)) continue;
             result.atlases.push_back(loadAtlas(request, bytes));
         }
     } catch (std::exception const& error) {
@@ -141,7 +141,7 @@ ReloadResult ReloadWorker::load(ReloadJob const& job, ImageDecoder& decoder) {
         result.atlases.clear();
         if (job.image) result.image = ImageResult{LoadStatus::Retry, error.what(), {}, {}, false};
         for (auto const& request : job.atlases) if (request.edited)
-            result.atlases.push_back({request.key, true, LoadStatus::Retry, error.what(), false, {}, {}, {}});
+            result.atlases.push_back({request.path, request.key, true, LoadStatus::Retry, error.what(), false, {}, {}, {}});
     }
     return result;
 }
@@ -199,6 +199,7 @@ bool ReloadWorker::writeStaging(std::uint64_t id, DecodedImage const& image,
 
 AtlasResult ReloadWorker::loadAtlas(AtlasRequest const& request, std::string& bytes) {
     AtlasResult result;
+    result.path = request.path;
     result.key = request.key;
     result.edited = request.edited;
     FileVersion version;

@@ -48,6 +48,8 @@ struct AtlasRequest {
     std::shared_ptr<AtlasDocument const> applied;
     // The plist itself was saved, rather than only the image it describes.
     bool edited = false;
+    // Nobody knows its frames yet, so it is needed even if nothing moved.
+    bool unknown = false;
 };
 
 struct ReloadJob {
@@ -68,6 +70,7 @@ struct ImageResult {
 };
 
 struct AtlasResult {
+    std::filesystem::path path;
     FileKey key;
     bool edited = false;
     LoadStatus status = LoadStatus::Retry;

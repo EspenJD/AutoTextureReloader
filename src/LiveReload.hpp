@@ -72,6 +72,7 @@ private:
         std::vector<std::pair<FileKey, std::uint64_t>> files;
         // One of them was saved a moment ago and may not be complete.
         Clock::time_point notBefore{};
+        bool searchedSheets = false;
         bool stagingRequested = false;
         unsigned stagingWaits = 0;
     };
@@ -96,6 +97,8 @@ private:
     void finish(ReloadResult result, Clock::time_point now);
     bool isLatest(Edits::value_type const& edit) const;
     bool isOutdated() const;
+    bool hasNewPartner() const;
+    bool findSheets(ReloadResult const& result);
     enum class Outcome { Done, Hold };
     Outcome apply(ReloadResult& result, Clock::time_point now);
     void applyAtlas(AtlasResult& result, std::vector<FrameChange>& changes, Clock::time_point now);
