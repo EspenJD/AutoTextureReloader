@@ -23,6 +23,8 @@
 #include <thread>
 #include <unordered_map>
 
+#include <winioctl.h>
+
 namespace {
 using namespace std::chrono_literals;
 using namespace atr;
@@ -439,7 +441,52 @@ void testWatcher() {
     fs::create_directories(elsewhere.path / "pack" / "icons");
     write(elsewhere.path / "pack" / "icons" / "player.png", "x");
     fs::rename(elsewhere.path / "pack", root / "pack");
-    expect(root / "pack" / "icons" / "player.png", "a file in a directory which was moved in");
+    auto const inside = root / "pack" / "icons" / "player.png";
+    expect(inside, "a file in a directory which was moved in");
+
+    // Swapping whole folders, as when trying out different versions of a pack.
+    // The files can have equal sizes and times.
+    fs::create_directories(elsewhere.path / "other" / "icons");
+    write(elsewhere.path / "other" / "icons" / "player.png", "y");
+    fs::last_write_time(elsewhere.path / "other" / "icons" / "player.png", fs::last_write_time(inside));
+    fs::rename(root / "pack", elsewhere.path / "pack");
+    require(expect(inside, "a file in a directory which was moved away"), "a file which is gone was not structural");
+    fs::rename(elsewhere.path / "other", root / "pack");
+    require(expect(inside, "an equal-looking file in a directory which was swapped"), "a swapped file was not structural");
+}
+
+/** Make a directory look like one which OneDrive synchronizes, or like a link. */
+bool setReparsePoint(fs::path const& directory, DWORD tag) {
+    auto const handle = CreateFileW(directory.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    // Tags of other vendors than Microsoft carry a GUID.
+    REPARSE_GUID_DATA_BUFFER data{};
+    data.ReparseTag = tag;
+    data.ReparseGuid = {0x4d2f5c1a, 0x7a30, 0x4a5e, {0x9b, 0x11, 0x3c, 0x55, 0x20, 0x8e, 0x61, 0x7f}};
+    DWORD bytes = 0;
+    auto const done = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, &data, REPARSE_GUID_DATA_BUFFER_HEADER_SIZE,
+        nullptr, 0, &bytes, nullptr);
+    CloseHandle(handle);
+    return done;
+}
+
+void testWatcherInSynchronizedFolders() {
+    TemporaryDirectory directory;
+    fs::create_directories(directory.path / "cloud");
+    // Bit 28 marks a tag which can be set on a directory with files in it.
+    if (!setReparsePoint(directory.path / "cloud", 0x10000123)) return;
+    DirectoryWatcher watcher(directory.path, 20ms);
+    watcher.waitUntilReady();
+    write(directory.path / "cloud" / "a.png", "x");
+    auto const events = collect(watcher, [&](auto const& found) { return eventFor(found, directory.path / "cloud" / "a.png"); });
+    require(eventFor(events, directory.path / "cloud" / "a.png"), "a file in a synchronized folder was missed");
+    // A rescan which overlooks the folder would report its files as gone or new.
+    auto const later = collect(watcher, [](auto&) { return false; }, 200ms);
+    require(std::ranges::none_of(later, &FileEvent::structural), "a synchronized folder was not searched");
+    write(directory.path / "cloud" / "a.png", "yy");
+    auto const edit = collect(watcher, [&](auto const& found) { return eventFor(found, directory.path / "cloud" / "a.png"); });
+    require(eventFor(edit, directory.path / "cloud" / "a.png") && !eventFor(edit, directory.path / "cloud" / "a.png")->structural,
+        "an edit in a synchronized folder was taken for a new file");
 }
 
 void testWatcherOverflow() {
@@ -676,6 +723,7 @@ int main() {
         {"PNG filters", testPngFilters},
         {"changed image areas", testChangedAreas},
         {"directory watcher", testWatcher},
+        {"directory watcher in synchronized folders", testWatcherInSynchronizedFolders},
         {"directory watcher overflow", testWatcherOverflow},
         {"directory watcher shutdown", testWatcherRescanAndShutdown},
         {"reading while saving", testReadingDoesNotBlockWriters},

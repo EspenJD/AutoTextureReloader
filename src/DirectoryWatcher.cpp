@@ -43,9 +43,11 @@ void forEachFile(std::filesystem::path const& directory, FileKey& key, Visit&& v
     do {
         std::wstring_view const name = data.cFileName;
         if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            // Junctions could lead back to a parent directory.
-            if (name == L"." || name == L".." || depth >= 32
-                || (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+            // Links could lead back to a parent directory. The folders which
+            // OneDrive synchronizes look similar but are ordinary ones.
+            auto const link = (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+                && IsReparseTagNameSurrogate(data.dwReserved0);
+            if (name == L"." || name == L".." || depth >= 32 || link) continue;
             appendFolded(key, name);
             forEachFile(directory / name, key, visit, depth + 1);
         } else {
@@ -170,6 +172,7 @@ void DirectoryWatcher::watch() {
 /** Returns false when a directory changed, so that its files must be compared. */
 bool DirectoryWatcher::readNotifications(unsigned char const* buffer, std::size_t bytes) {
     bool complete = true;
+    std::unordered_set<FileKey> gone;
     std::wstring_view previous;
     for (std::size_t offset = 0; offset + offsetof(FILE_NOTIFY_INFORMATION, FileName) <= bytes;) {
         auto const record = reinterpret_cast<FILE_NOTIFY_INFORMATION const*>(buffer + offset);
@@ -178,8 +181,11 @@ bool DirectoryWatcher::readNotifications(unsigned char const* buffer, std::size_
         // One save produces several identical records in a row.
         if (structural || name != previous) {
             auto path = m_root / name;
-            if (isWatched(fileKey(path))) changed(std::move(path), structural);
-            else if (record->Action == FILE_ACTION_ADDED || record->Action == FILE_ACTION_RENAMED_NEW_NAME) {
+            auto key = fileKey(path);
+            if (isWatched(key)) changed(std::move(path), structural);
+            else if (record->Action == FILE_ACTION_REMOVED || record->Action == FILE_ACTION_RENAMED_OLD_NAME) {
+                gone.insert(std::move(key));
+            } else if (structural) {
                 auto const attributes = GetFileAttributesW(path.c_str());
                 if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) complete = false;
             }
@@ -188,7 +194,22 @@ bool DirectoryWatcher::readNotifications(unsigned char const* buffer, std::size_
         if (!record->NextEntryOffset) break;
         offset += record->NextEntryOffset;
     }
+    if (!gone.empty()) removed(gone);
     return complete;
+}
+
+/** Forget the files in directories which were deleted, moved or renamed. */
+void DirectoryWatcher::removed(std::unordered_set<FileKey> const& directories) {
+    auto const root = fileKey(m_root).size();
+    std::erase_if(m_known, [&](auto const& entry) {
+        auto const& key = entry.first;
+        for (auto end = key.rfind(L'\\'); end != key.npos && end > root; end = key.rfind(L'\\', end - 1)) {
+            if (!directories.contains(key.substr(0, end))) continue;
+            m_found.push_back({key, key, true});
+            return true;
+        }
+        return false;
+    });
 }
 
 void DirectoryWatcher::changed(std::filesystem::path path, bool structural) {
@@ -227,7 +248,13 @@ void DirectoryWatcher::rescan(bool report) {
         if (report) suspects.push_back(directory / data.cFileName);
         else m_known[key] = {stamp, scan};
     });
-    std::erase_if(m_known, [scan](auto const& entry) { return entry.second.scan != scan; });
+    std::erase_if(m_known, [&](auto const& entry) {
+        Stamp stamp;
+        // A directory which cannot be listed for a moment is not empty.
+        if (entry.second.scan == scan || stampOf(entry.first, stamp)) return false;
+        if (report) m_found.push_back({entry.first, entry.first, true});
+        return true;
+    });
     // Directory listings can lag behind for files which are open, so check the
     // file itself before reporting a change that was already reported.
     for (auto& path : suspects) {

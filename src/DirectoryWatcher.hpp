@@ -8,6 +8,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace atr {
@@ -55,6 +56,7 @@ private:
     void watch();
     bool readNotifications(unsigned char const* buffer, std::size_t bytes);
     void changed(std::filesystem::path path, bool structural);
+    void removed(std::unordered_set<FileKey> const& directories);
     void rescan(bool report);
     static bool stampOf(std::filesystem::path const& path, Stamp& stamp);
     void publish();
