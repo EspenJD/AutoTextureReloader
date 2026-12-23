@@ -545,8 +545,8 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
                 }
             }
             auto const extent = frames.extentOf(atlas);
-            auto const needed = document ? CCSize(document->requiredWidth(), document->requiredHeight()) : extent;
             auto const texture = frames.textureOf(atlas);
+            auto const needed = document ? frames.extentOf(atlas, *document, texture) : extent;
             // Some texture packs have frames which reach beyond their image.
             auto const before = overhang(extent, texture->getPixelsWide(), texture->getPixelsHigh());
             auto const after = overhang(needed, pixels->width, pixels->height);
@@ -666,8 +666,7 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
                 toUtf8(atlas->path), imageName);
     }
     if (!result.notAtlas) {
-        CCSize const needed(document->requiredWidth(), document->requiredHeight());
-        auto const missing = overhang(needed, texture->getPixelsWide(), texture->getPixelsHigh());
+        auto const missing = overhang(frames.extentOf(*atlas, *document, texture), texture->getPixelsWide(), texture->getPixelsHigh());
         if (missing.width > allowed.width + .01f || missing.height > allowed.height + .01f)
             return fail(result.key, LoadStatus::Retry, fmt::format("its frames do not fit into the {}x{} image",
                 texture->getPixelsWide(), texture->getPixelsHigh()), now);

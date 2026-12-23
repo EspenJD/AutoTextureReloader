@@ -36,7 +36,7 @@ std::string stringIn(CCDictionary* dictionary, char const* key) {
     return value ? value->getCString() : "";
 }
 
-/** What the game's frames contain for a plist whose image has another scale. */
+/** What the game's frames contain for a plist whose numbers have another scale. */
 FrameGeometry scaled(FrameGeometry geometry, float scale) {
     if (scale != 1) for (auto const value : {&geometry.x, &geometry.y, &geometry.width, &geometry.height,
         &geometry.offsetX, &geometry.offsetY, &geometry.sourceWidth, &geometry.sourceHeight}) *value /= scale;
@@ -219,6 +219,11 @@ CCSize FrameTable::extentOf(Atlas const& atlas) const {
     }
     auto const scale = imageScale(textureOf(atlas));
     return {extent.width * scale, extent.height * scale};
+}
+
+CCSize FrameTable::extentOf(Atlas const& atlas, AtlasDocument const& document, CCTexture2D* texture) {
+    auto const scale = plistScale(atlas.path, texture);
+    return {document.requiredWidth() * scale, document.requiredHeight() * scale};
 }
 
 /** Let go of all names which a sheet defines, before it is removed. */
@@ -480,7 +485,7 @@ void FrameTable::apply(Atlas& atlas, std::shared_ptr<AtlasDocument const> docume
     std::erase_if(atlas.frames, [&](FrameId id) { return m_slots[id].owner != &atlas; });
 
     unsigned foreign = 0;
-    auto const scale = imageScale(texture);
+    auto const scale = imageScale(texture) / plistScale(atlas.path, texture);
     auto const update = [&](AtlasDocument::Frame const& wanted) {
         if (!place(atlas, next.name(wanted), scaled(wanted.geometry, scale), texture, result)) ++foreign;
     };
@@ -492,7 +497,7 @@ void FrameTable::apply(Atlas& atlas, std::shared_ptr<AtlasDocument const> docume
         for (auto& [key, other] : m_atlases) {
             auto const wanted = &other != &atlas && other.applied ? other.applied->find(name) : nullptr;
             auto const image = wanted ? textureOf(other) : nullptr;
-            if (!image || !place(other, name, scaled(wanted->geometry, imageScale(image)), image, result)) continue;
+            if (!image || !place(other, name, scaled(wanted->geometry, imageScale(image) / plistScale(other.path, image)), image, result)) continue;
             m_changedImage = m_changedImage || image != texture;
             break;
         }

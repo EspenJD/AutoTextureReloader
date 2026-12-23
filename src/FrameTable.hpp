@@ -141,6 +141,8 @@ public:
     cocos2d::CCTexture2D* textureOf(Atlas const& atlas) const;
     /** The smallest image which contains every live frame, in pixels. */
     cocos2d::CCSize extentOf(Atlas const& atlas) const;
+    /** The same for the frames in a document, if the sheet had this image. */
+    static cocos2d::CCSize extentOf(Atlas const& atlas, AtlasDocument const& document, cocos2d::CCTexture2D* texture);
 
     /**
      * Make the frame cache match a new version of a plist. Existing frame
