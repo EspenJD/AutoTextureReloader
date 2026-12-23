@@ -664,7 +664,17 @@ void testWatcherInSynchronizedFolders() {
     require(eventFor(events, directory.path / "cloud" / "a.png"), "a file in a synchronized folder was missed");
     // A rescan which overlooks the folder would report its files as gone or new.
     auto const later = collect(watcher, [](auto&) { return false; }, 200ms);
-    require(std::ranges::none_of(later, &FileEvent::structural), "files were found again, perhaps through a link");
+    require(std::ranges::none_of(later, &FileEvent::structural), "files were found again");
+    // A new folder is searched at once, together with everything else.
+    auto const added = directory.path / "added" / "b.png";
+    fs::create_directories(added.parent_path());
+    write(added, "x");
+    auto const search = collect(watcher, [&](auto const& found) { return eventFor(found, added); });
+    require(eventFor(search, added), "a file in a new folder was missed");
+    for (auto const* found : {&known, &events, &later, &search}) {
+        require(std::ranges::none_of(*found, [](auto const& event) { return event.key.contains(L"\\loop\\"); }),
+            "files were found through a link");
+    }
     write(directory.path / "cloud" / "a.png", "yy");
     auto const edit = collect(watcher, [&](auto const& found) { return eventFor(found, directory.path / "cloud" / "a.png"); });
     require(eventFor(edit, directory.path / "cloud" / "a.png") && !eventFor(edit, directory.path / "cloud" / "a.png")->structural,
