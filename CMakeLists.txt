@@ -46,7 +46,8 @@ if(MSVC)
     # Keep local symbols for exact crash-address attribution in optimized
     # builds. The .geode package still contains only the production DLL.
     target_compile_options(${PROJECT_NAME} PRIVATE /Zi)
-    target_link_options(${PROJECT_NAME} PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)
+    # The DLL names its symbols without the folder in which it was built.
+    target_link_options(${PROJECT_NAME} PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%)
 endif()
 if(ATR_RUNTIME_TESTS)
     target_sources(${PROJECT_NAME} PRIVATE tests/RuntimeTests.cpp tests/ScenarioTests.cpp
