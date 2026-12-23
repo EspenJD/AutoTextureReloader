@@ -311,6 +311,7 @@ void LiveReload::planImage(Edit const& edit, std::vector<CCTexture2D*> const& te
     cover(m_active->imageKey);
     ImageRequest request;
     request.path = edit.path;
+    request.save = edit.serial;
     request.maxSize = maxTextureSize();
     CCTexture2D* first = nullptr;
     for (auto const texture : textures) {
