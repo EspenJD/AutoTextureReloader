@@ -1362,61 +1362,131 @@ private:
         });
     }
 
+    static constexpr int kSize = 2048;
+    std::vector<Color> m_pixels;
+    CCTexture2D* m_texture = nullptr;
+    Clock::time_point m_lastLargeEdit;
+
+    static fs::path largeImage() { return root() / "large.png"; }
+    void writePixels() {
+        auto const image = new CCImage();
+        image->initWithImageData(m_pixels.data(), static_cast<int>(m_pixels.size() * 4), CCImage::kFmtRawData, kSize, kSize, 8);
+        image->saveToFile(slashes(largeImage()).c_str(), false);
+        image->release();
+        m_lastLargeEdit = Clock::now();
+    }
+    void expectPixels(std::string label) { expect(std::move(label), [this] { return pixelsOf(m_texture) == m_pixels; }); }
+
     void largeImages() {
-        static std::vector<Color> pixels;
-        static CCTexture2D* texture;
-        constexpr int kSize = 2048;
-        auto const path = root() / "large.png";
-        auto const writePixels = [path] {
-            auto const image = new CCImage();
-            image->initWithImageData(pixels.data(), static_cast<int>(pixels.size() * 4), CCImage::kFmtRawData, kSize, kSize, 8);
-            image->saveToFile(slashes(path).c_str(), false);
-            image->release();
-        };
-        once([=] {
-            pixels.resize(kSize * kSize);
-            for (int i = 0; i < kSize * kSize; ++i) pixels[i] = 0xFF000000 | (i * 2654435761u >> 9);
+        auto const path = largeImage();
+        once([=, this] {
+            m_pixels.resize(kSize * kSize);
+            for (int i = 0; i < kSize * kSize; ++i) m_pixels[i] = 0xFF000000 | (i * 2654435761u >> 9);
             writePixels();
-            texture = CCTextureCache::sharedTextureCache()->addImage(slashes(path).c_str(), false);
-            check(texture && pixelsOf(texture) == pixels, "a 2048x2048 image is loaded");
-            for (auto& pixel : pixels) pixel ^= 0x00FFFFFF;
+            m_texture = CCTextureCache::sharedTextureCache()->addImage(slashes(path).c_str(), false);
+            check(m_texture && pixelsOf(m_texture) == m_pixels, "a 2048x2048 image is loaded");
+            for (auto& pixel : m_pixels) pixel ^= 0x00FFFFFF;
             writePixels();
         });
-        expect("the first edit replaces the whole image", [] { return pixelsOf(texture) == pixels; });
-        once([=] {
+        expectPixels("the first edit replaces the whole image");
+        once([this] {
             atr::diagnostics::resetCounters();
-            pixels[5 * kSize + 700] = 0xFF123456;
-            pixels[2047 * kSize + 2047] = 0xFF654321;
+            m_pixels[5 * kSize + 700] = 0xFF123456;
+            m_pixels[2047 * kSize + 2047] = 0xFF654321;
             writePixels();
         });
-        expect("the next edit gives exactly the same result", [] { return pixelsOf(texture) == pixels; });
-        once([=] {
+        expectPixels("the next edit gives exactly the same result");
+        once([this] {
             auto const& counters = atr::diagnostics::counters();
             check(counters.uploadedBytes == 2 * 64 * 64 * 4 && counters.stagedUploads == 1, fmt::format(
                 "only the two changed tiles were uploaded ({} bytes)", counters.uploadedBytes));
             atr::diagnostics::resetCounters();
             for (int y = 0; y < kSize; ++y) if (y / 256 == 1 || y / 256 == 5)
-                for (int x = 0; x < kSize; ++x) pixels[y * kSize + x] ^= 0x00F0F0F0;
+                for (int x = 0; x < kSize; ++x) m_pixels[y * kSize + x] ^= 0x00F0F0F0;
             writePixels();
         });
-        expect("two large areas change", [] { return pixelsOf(texture) == pixels; });
-        once([=] {
+        expectPixels("two large areas change");
+        once([this] {
             auto const& counters = atr::diagnostics::counters();
             check(counters.uploadedBytes == 2 * 256 * kSize * 4 && counters.stagedUploads == 1, fmt::format(
                 "only those were uploaded, by the worker ({} bytes)", counters.uploadedBytes));
         });
-        once([=] { for (int i = 0; i < kSize * kSize; i += 3) pixels[i] ^= 0xFF; writePixels(); });
-        expect("a third edit which changes everything", [] { return pixelsOf(texture) == pixels; });
-        once([=] {
+        once([this] { for (int i = 0; i < kSize * kSize; i += 3) m_pixels[i] ^= 0xFF; writePixels(); });
+        expectPixels("a third edit which changes everything");
+        once([=, this] {
             // The mod must not trust its record of a texture which the game loaded anew.
             CCTextureCache::sharedTextureCache()->removeTextureForKey(slashes(path).c_str());
-            for (int i = 0; i < kSize * kSize; i += 5) pixels[i] ^= 0xFF00;
+            for (int i = 0; i < kSize * kSize; i += 5) m_pixels[i] ^= 0xFF00;
             writePixels();
         });
         wait(200);
-        once([=] { texture = CCTextureCache::sharedTextureCache()->addImage(slashes(path).c_str(), false); pixels[0] = 0xFF010203; writePixels(); });
-        expect("an image which was unloaded and loaded again", [] { return pixelsOf(texture) == pixels; });
-        once([=] { CCTextureCache::sharedTextureCache()->removeTextureForKey(slashes(path).c_str()); pixels.clear(); });
+        once([=, this] { m_texture = CCTextureCache::sharedTextureCache()->addImage(slashes(path).c_str(), false); m_pixels[0] = 0xFF010203; writePixels(); });
+        expectPixels("an image which was unloaded and loaded again");
+    }
+
+    /** The memory shared with the GPU has been given back by now. */
+    void largeImagesAfterAPause() {
+        m_steps.push_back([this] { return elapsedMs(m_lastLargeEdit) > 10500; });
+        once([this] {
+            atr::diagnostics::resetCounters();
+            for (int i = 704 * kSize; i < 1000 * kSize; ++i) m_pixels[i] ^= 0x00333333;
+            writePixels();
+        });
+        expectPixels("a part of an image changes after a pause");
+        once([this] {
+            auto const& counters = atr::diagnostics::counters();
+            check(counters.stagedUploads == 1 && !counters.stagingRequests, "it needs only one frame");
+            for (auto& pixel : m_pixels) pixel ^= 0x000F0F0F;
+            writePixels();
+        });
+        expectPixels("then everything changes");
+        once([this] {
+            auto const& counters = atr::diagnostics::counters();
+            check(counters.stagedUploads == 2 && counters.stagingRequests == 1, "that needs more memory");
+            CCTextureCache::sharedTextureCache()->removeTextureForKey(slashes(largeImage()).c_str());
+            m_pixels = {};
+        });
+    }
+
+    void imagesWhichKeepChanging() {
+        static Sheet calm{"calm", 32, 32, {{"atr-calm-a", 0x66AA22, 0, 0, 12, 12}, {"atr-calm-b", 0x22AA66, 16, 0, 12, 12}}};
+        static Sheet growing{"growing", 32, 32, {{"atr-growing-a", 0xAA2266, 0, 0, 12, 12}, {"atr-growing-b", 0x6622AA, 16, 0, 12, 12}}};
+        once([this] {
+            for (auto const sheet : {&calm, &growing}) {
+                save(*sheet);
+                load(*sheet);
+                for (auto const& frame : sheet->frames) addSprite(*sheet, frame.name);
+            }
+        });
+        wait(60);
+        once([this] {
+            std::vector<Sheet> versions{calm, growing};
+            std::vector<std::string> images;
+            for (int i = 1; i <= 8; ++i) {
+                growing.width = 32 + i * 8;
+                growing["atr-growing-a"].y = i;
+                images.push_back(pngBytes(growing));
+            }
+            calm.width = 64;
+            std::swap(calm["atr-calm-a"].x, calm["atr-calm-b"].x);
+            versions.insert(versions.end(), {calm, growing});
+            allowOnly(versions);
+            // The plist only comes at the very end, together with the last image.
+            startWriter([images, calmImage = pngBytes(calm), calmText = plistText(calm), text = plistText(growing)] {
+                auto const start = Clock::now();
+                for (std::size_t i = 0; elapsedMs(start) < 1600; ++i) {
+                    write(growing.png(), images[i % 7]);
+                    if (i == 4) { write(calm.png(), calmImage); write(calm.plist(), calmText); }
+                    sleep(25);
+                }
+                write(growing.png(), images[7]);
+                write(growing.plist(), text);
+            });
+        });
+        expect("an image which is saved with new sizes all the time does not keep other edits waiting", [] { return shownNow(calm); }, 1000);
+        expect("its last version is applied with its plist", [this] { return m_written && allShow(); }, 2500);
+        neverBroken("no version in between was shown");
+        once([this] { removeSprites(); unload(calm); unload(growing); });
     }
 
     void sheetsLoadedInTwoParts() {
@@ -2527,7 +2597,9 @@ private:
         savesDuringReloads();
         largeImages();
         manySprites();
+        imagesWhichKeepChanging();
         editsWhichWereGivenUp();
+        largeImagesAfterAPause();
         once([this] { if (m_writer.joinable()) m_writer.join(); finish(); });
     }
 
