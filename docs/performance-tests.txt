@@ -8,8 +8,8 @@ PASS captured native PlayLayer frame samples
 PASS nothing is reloaded during settled gameplay without file changes
 PASS no texture uploads during settled gameplay without file changes
 PASS captured live reload service ticks during gameplay
-NOTE native gameplay frame interval ms: samples=108, p50=45.933, p95=46.905, p99=70.644, max=71.802
-NOTE live reload tick timing ms: ticks=108, average=0.00019, max=0.00040, image-uploads=0
+NOTE native gameplay frame interval ms: samples=1187, p50=4.172, p95=4.666, p99=5.021, max=33.659
+NOTE live reload tick timing ms: ticks=1187, average=0.00009, max=0.00020, image-uploads=0
 NOTE defer-while-playing enabled; it must apply at once
 PASS defer regression still has a native PlayLayer
 PASS defer regression starts while the native PlayLayer is unpaused

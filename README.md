@@ -29,8 +29,8 @@ With this mod you put your editor next to the game and press save. Menus, levels
 |---|---|
 | 🎨 **Images** | Repaint, replace, or resize a PNG. JPEG images work too. |
 | 🧩 **Sprite sheets** | Move, rotate, trim, add, remove, or rename frames in the PLIST. Formats 0–3 are supported. |
-| ⚡ **Fast** | On screen about 50 to 80 ms after saving, or 130 ms if the image has a new size. Most of that is waiting for the editor to finish. |
-| 🪶 **No stutter** | Files are read, decoded, and compared in the background. Only what changed is updated. |
+| ⚡ **Fast** | On screen about 40 to 80 ms after saving, or 130 ms if the image has a new size. Part of that is waiting for the editor to finish. |
+| 🪶 **Smooth** | Files are read, decoded, and compared in the background. Only what changed is updated. |
 | 🔗 **Pairs stay together** | Save a repacked PNG and its PLIST in either order. They are applied as one. |
 | 🛟 **Safe** | Unfinished or broken files change nothing. The last valid version stays on screen. |
 
@@ -60,14 +60,14 @@ Medians on one computer with a GeForce RTX 4080 SUPER, with 4000 sprites from th
 
 | Edit | Time until visible | Time taken from the game |
 |---|---:|---:|
-| 4096×4096 image, small repaint | 75 ms | 0.09 ms |
-| 4096×4096 image, complete repaint | 79 ms | 0.07 ms |
-| Sheet with 3444 frames, one offset | 46 ms | 0.06 ms |
-| Sheet with 3444 frames, all offsets | 46 ms | 1.52 ms |
-| Resized image without a new PLIST | 129 ms | 0.42 ms |
+| 4096×4096 image, small repaint | 58 ms | 0.08 ms |
+| 4096×4096 image, complete repaint | 60 ms | 0.07 ms |
+| Sheet with 3444 frames, one offset | 42 ms | 0.04 ms |
+| Sheet with 3444 frames, all offsets | 42 ms | 1.49 ms |
+| Resized image without a new PLIST | 125 ms | 0.43 ms |
 | No edits | – | 0.0001 ms per frame |
 
-[docs/VALIDATION.md](docs/VALIDATION.md) has the comparison with version 1.2.1, the tests, and what was not tested.
+[docs/VALIDATION.md](docs/VALIDATION.md) has the comparison with versions 1.2.1 and 1.3.1, the tests, and what was not tested.
 
 ## Good to know
 
@@ -117,10 +117,10 @@ flowchart LR
 | Part | Task |
 |---|---|
 | [`DirectoryWatcher`](src/DirectoryWatcher.hpp) | Receives change notifications from Windows for the whole Resources folder. |
-| [`ReloadWorker`](src/ReloadWorker.hpp) | Reads and decodes images, parses sheets, and works out which 64×64 pixel tiles and which frames differ from the version on screen. [`PngDecoder`](src/PngDecoder.hpp) handles the PNG format of the game's sheets with libdeflate and SSE2; other images go through Windows. |
+| [`ReloadWorker`](src/ReloadWorker.hpp) | Reads and decodes images, parses sheets, and works out which 64×64 pixel tiles and which frames differ from the version on screen. [`PngDecoder`](src/PngDecoder.hpp) handles the PNG format of the game's sheets with libdeflate and AVX2 or SSE2; other images go through Windows. |
 | [`LiveReload`](src/LiveReload.hpp) | Runs once per frame, pairs images with their sheets, and applies finished differences. |
 | [`TextureUpload`](src/TextureUpload.hpp) | Hands changed tiles to the GPU from memory that the worker has already filled. |
-| [`FrameTable`](src/FrameTable.hpp), [`SpriteTracker`](src/SpriteTracker.hpp) | Know which frames belong to which sheet and which live sprites show them. Hooks keep them up to date, so nothing is ever searched for or kept alive. |
+| [`FrameTable`](src/FrameTable.hpp), [`SpriteTracker`](src/SpriteTracker.hpp) | Know which frames belong to which sheet and which live sprites show them. Hooks keep them up to date, so the game's objects never have to be searched or kept alive. |
 
 Sprites, batches, and frames keep using the same texture object and OpenGL texture name, so the game never notices that anything happened.
 
@@ -147,7 +147,7 @@ The package is `build/release/snix.auto_texture_reloader.geode`. Building never 
 ./tests/Run-Isolated.ps1 -Benchmark  # and measure speed
 ```
 
-This builds the mod with its tests, runs the standalone tests, and then runs the others inside a private copy of your installed game with its own save folder. They edit test images and sheets and read back the GPU's pixels and the sprites' texture coordinates. The copy is muted, stays in the background, and contains only Geode, this mod, and [`tests/quiet-host`](tests/quiet-host). Finally the installable package is built without the tests. Reports are written to `build/runtime-results`.
+This builds the mod with its tests, runs the standalone tests, and then runs the others inside a private copy of your installed game with its own save folder. Steam must be running and signed in, because the game does not start without it. They edit test images and sheets and read back the GPU's pixels and the sprites' texture coordinates. The copy is muted, stays in the background, and contains only Geode, this mod, and [`tests/quiet-host`](tests/quiet-host). Finally the installable package is built without the tests. Reports are written to `build/runtime-results`.
 
 </details>
 
