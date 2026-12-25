@@ -112,6 +112,8 @@ private:
     std::vector<std::uint32_t> m_decisions;
     std::vector<Update> m_updates;
     std::vector<cocos2d::CCSpriteBatchNode*> m_blockedBatches;
+    // The id of the image which the last warning about such a batch was for.
+    unsigned m_warnedImage = 0;
 
     // Nodes destroyed by other threads, which Cocos does not really allow.
     std::mutex m_lateMutex;

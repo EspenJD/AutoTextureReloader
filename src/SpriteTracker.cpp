@@ -320,8 +320,10 @@ bool SpriteTracker::moveBatch(CCSpriteBatchNode* batch, CCTexture2D* texture,
             planned = frame && !isEmpty(frame->m_obRect.size) ? frame->m_pobTexture : texture;
         }
         if (planned == texture) continue;
-        geode::log::warn("A sprite batch mixes sprites from the old and new image of an edited sheet; "
-            "it keeps showing the old image until it is created again");
+        // Animations try this again with each of their frames.
+        if (std::exchange(m_warnedImage, texture->m_uID) != texture->m_uID)
+            geode::log::warn("A sprite batch mixes sprites from the old and new image of an edited sheet; "
+                "it keeps showing the old image until it is created again");
         m_blockedBatches.push_back(batch);
         return false;
     }
