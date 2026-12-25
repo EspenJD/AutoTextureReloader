@@ -14,8 +14,8 @@ bool& usesAvx2();
 
 /**
  * A fast decoder for the PNGs which matter here: 8-bit RGBA without
- * interlacing, the format of every large sheet in the game. It takes about a
- * third of the time Windows needs. Anything else is left to Windows.
+ * interlacing, the format of every large sheet in the game. It takes less than
+ * half of the time Windows needs. Anything else is left to Windows.
  */
 class PngDecoder {
 public:
