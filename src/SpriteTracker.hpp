@@ -10,6 +10,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace atr {
@@ -52,8 +53,8 @@ public:
      */
     bool prepareBatch(cocos2d::CCSprite* sprite, cocos2d::CCSpriteFrame* frame);
 
-    /** Everything showing one frame is showing another one, with the same name. */
-    void replace(FrameId from, FrameId to);
+    /** Everything showing the first frame of a pair is showing the second one, with the same name. */
+    void replace(std::span<std::pair<FrameId, FrameId> const> frames);
 
     // Called after an edit.
 

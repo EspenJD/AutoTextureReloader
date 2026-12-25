@@ -76,9 +76,12 @@ void SpriteTracker::particleShown(CCParticleSystemQuad* system, CCSpriteFrame* f
     setFrame(*m_particles.insert(static_cast<CCNode*>(system)).first, FrameTable::get().follow(frame));
 }
 
-void SpriteTracker::replace(FrameId from, FrameId to) {
-    m_sprites.forEach([&](void const*, Record& record) { if (record.frame == from) setFrame(record.frame, to); });
-    m_particles.forEach([&](void const*, FrameId& frame) { if (frame == from) setFrame(frame, to); });
+void SpriteTracker::replace(std::span<std::pair<FrameId, FrameId> const> frames) {
+    std::vector<FrameId> replacements(FrameTable::get().idLimit());
+    for (auto const& [from, to] : frames) replacements[from] = to;
+    auto const update = [&](FrameId& frame) { if (auto const now = replacements[frame]) setFrame(frame, now); };
+    m_sprites.forEach([&](void const*, Record& record) { update(record.frame); });
+    m_particles.forEach([&](void const*, FrameId& frame) { update(frame); });
 }
 
 void SpriteTracker::frameLookedUp(char const* name, CCSpriteFrame* frame) {

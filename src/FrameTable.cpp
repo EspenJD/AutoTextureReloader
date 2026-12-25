@@ -107,9 +107,9 @@ FrameId FrameTable::slotFor(std::string_view name, CCSpriteFrame* frame) {
     if (added) {
         entry->second = nameless ? nameless : takeSlot();
         m_slots[entry->second].name = &entry->first;
-    } else if (nameless) {
+    } else if (nameless && m_slots[nameless].uses) {
         // Something still uses the slot of an older frame with this name.
-        SpriteTracker::get().replace(nameless, entry->second);
+        m_replaced.emplace_back(nameless, entry->second);
     }
     return entry->second;
 }
@@ -290,8 +290,9 @@ void FrameTable::claim(Atlas& atlas, std::string_view name, CCSpriteFrame* frame
     bind(id, frame);
 }
 
-/** Update sheets which have lost names to another one. */
-void FrameTable::removeFrom(std::vector<Atlas*> const& losers) {
+/** Finish claiming names: update their users, and sheets which have lost them to another one. */
+void FrameTable::finishClaims(std::vector<Atlas*> const& losers) {
+    if (!m_replaced.empty()) SpriteTracker::get().replace(std::exchange(m_replaced, {}));
     for (auto const other : losers) {
         std::erase_if(other->frames, [&](FrameId id) { return m_slots[id].owner != other; });
         if (!other->frames.empty()) continue;
@@ -331,7 +332,7 @@ void FrameTable::capture(CCDictionary* dictionary, CCTexture2D* texture, char co
         claim(atlas, name, frame, losers);
     }
     atlas.incomplete = false;
-    removeFrom(losers);
+    finishClaims(losers);
     if (cache->m_pSpriteFramesAliases && cache->m_pSpriteFramesAliases->count()) captureAliases(atlas, frames);
 }
 
@@ -376,7 +377,7 @@ void FrameTable::captureAdded(std::string const& newest, char const* plist) {
     }
     if (!atlas) return;
     atlas->incomplete = true;
-    removeFrom(losers);
+    finishClaims(losers);
     if (auto const aliases = cache->m_pSpriteFramesAliases) {
         for (auto alias = aliases->m_pElements; alias; alias = static_cast<CCDictElement*>(alias->hh.next)) {
             auto const target = geode::cast::typeinfo_cast<CCString*>(alias->getObject());
@@ -438,7 +439,7 @@ bool FrameTable::adopt(std::filesystem::path const& path, FileKey const& key, At
     }
     if (atlas) atlas->incomplete = false;
     if (!found) return false;
-    removeFrom(losers);
+    finishClaims(losers);
     atlas->applied.reset();
     for (auto const& alias : document.aliases())
         captureAlias(*atlas, document.name(alias), document.name(document.frames()[alias.frame]), false);
@@ -526,6 +527,7 @@ bool FrameTable::place(Atlas& atlas, std::string_view name, FrameGeometry const&
         if (m_slots[idOf(cached)].owner || cached->m_pobTexture != texture) return false;
         std::vector<Atlas*> none;
         claim(atlas, name, cached, none);
+        finishClaims(none);
         id = idOf(cached);
     }
     if (!id) id = slotFor(name);

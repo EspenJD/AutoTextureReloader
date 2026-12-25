@@ -188,7 +188,7 @@ private:
     void clearAlias(FrameId id);
     void disown(Atlas& atlas);
     void claim(Atlas& atlas, std::string_view name, cocos2d::CCSpriteFrame* frame, std::vector<Atlas*>& losers);
-    void removeFrom(std::vector<Atlas*> const& losers);
+    void finishClaims(std::vector<Atlas*> const& losers);
     bool place(Atlas& atlas, std::string_view name, FrameGeometry const& geometry,
         cocos2d::CCTexture2D* texture, std::vector<FrameChange>& result);
     void captureAliases(Atlas& atlas, cocos2d::CCDictionary* frames);
@@ -200,6 +200,9 @@ private:
     // Index zero is unused.
     std::vector<Slot> m_slots = std::vector<Slot>(1);
     std::vector<FrameId> m_free;
+    // Slots without a name, and those of older frames with the same name, to
+    // which finishClaims() moves everything that uses them.
+    std::vector<std::pair<FrameId, FrameId>> m_replaced;
     PointerMap<FrameId> m_objects;
     // Slots point at these; unordered_map never moves its elements.
     std::unordered_map<FileKey, Atlas> m_atlases;
