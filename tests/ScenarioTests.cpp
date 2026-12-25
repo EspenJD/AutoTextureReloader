@@ -1392,9 +1392,8 @@ private:
         expect("the next edit gives exactly the same result", [] { return pixelsOf(texture) == pixels; });
         once([=] {
             auto const& counters = atr::diagnostics::counters();
-            check(counters.uploadedBytes == 2 * 64 * 64 * 4 && !counters.stagedUploads, fmt::format(
+            check(counters.uploadedBytes == 2 * 64 * 64 * 4 && counters.stagedUploads == 1, fmt::format(
                 "only the two changed tiles were uploaded ({} bytes)", counters.uploadedBytes));
-            // Large enough for the worker to prepare them in one block of memory.
             atr::diagnostics::resetCounters();
             for (int y = 0; y < kSize; ++y) if (y / 256 == 1 || y / 256 == 5)
                 for (int x = 0; x < kSize; ++x) pixels[y * kSize + x] ^= 0x00F0F0F0;

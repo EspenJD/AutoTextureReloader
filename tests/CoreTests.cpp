@@ -885,7 +885,9 @@ void testWorker() {
     job.atlases[0].applied = document;
     worker.submit(job);
     result = waitFor(worker);
-    require(result.image->areas == std::vector<PixelRect>{{0, 0, 64, 64}} && !result.image->staged, "changed area");
+    require(result.image->areas == std::vector<PixelRect>{{0, 0, 64, 64}} && result.image->staged, "changed area");
+    for (unsigned y = 0; y < 64; ++y)
+        require(!std::memcmp(&staging[y * 64 * 4], &pixels[y * 512 * 4], 64 * 4), "the changed area is staged wrongly");
     require(result.atlases[0].changes.changed.size() == 1 && result.atlases[0].previous == document, "changed frames");
 
     // Staging can also be done afterwards, from the same decoded image.

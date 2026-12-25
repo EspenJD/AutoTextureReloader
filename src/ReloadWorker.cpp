@@ -9,8 +9,6 @@
 namespace atr {
 namespace {
 constexpr auto kKeepBuffer = std::chrono::seconds(10);
-// Smaller updates are cheaper to upload directly than to stage.
-constexpr std::size_t kStageFrom = 512 * 1024;
 constexpr unsigned kStageStep = 512 * 1024;
 
 LoadStatus statusOf(ReadStatus status) {
@@ -174,8 +172,7 @@ ImageResult ReloadWorker::loadImage(ReloadJob const& job, ImageDecoder& decoder,
     result.image = m_last;
     auto const resized = m_last->width != request.currentWidth || m_last->height != request.currentHeight;
     result.areas = changedAreas(resized ? nullptr : request.applied.get(), *m_last->grid);
-    if (areaBytes(result.areas) >= kStageFrom)
-        result.staged = writeStaging(job.id, *m_last, result.areas, job.staging);
+    if (!result.areas.empty()) result.staged = writeStaging(job.id, *m_last, result.areas, job.staging);
     return result;
 }
 
