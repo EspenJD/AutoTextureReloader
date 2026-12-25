@@ -655,9 +655,8 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
     auto document = result.notAtlas ? std::make_shared<AtlasDocument const>() : result.document;
     // The differences only hold if the version they refer to is still current.
     auto differences = atlas->applied && atlas->applied == result.previous && !result.notAtlas ? &result.changes : nullptr;
-    auto texture = frames.textureOf(*atlas);
-    // Some texture packs have frames which reach beyond their image.
-    auto const allowed = texture ? overhang(frames.extentOf(*atlas), texture->getPixelsWide(), texture->getPixelsHigh()) : CCSize();
+    auto const before = frames.textureOf(*atlas);
+    auto texture = before;
     if (!result.notAtlas && (!texture || document->textureName() != atlas->textureName)) {
         auto const& imageName = document->textureName();
         auto const path = resolveImage(atlas->path, imageName);
@@ -684,9 +683,13 @@ void LiveReload::applyAtlas(AtlasResult& result, std::vector<FrameChange>& chang
     }
     if (!result.notAtlas) {
         auto const missing = overhang(frames.extentOf(*atlas, *document, texture), texture->getPixelsWide(), texture->getPixelsHigh());
-        if (missing.width > allowed.width + .01f || missing.height > allowed.height + .01f)
-            return fail(result.key, LoadStatus::Retry, fmt::format("its frames do not fit into the {}x{} image",
-                texture->getPixelsWide(), texture->getPixelsHigh()), now);
+        if (missing.width > .01f || missing.height > .01f) {
+            // Some texture packs have frames which reach beyond their image.
+            auto const allowed = before ? overhang(frames.extentOf(*atlas), before->getPixelsWide(), before->getPixelsHigh()) : CCSize();
+            if (missing.width > allowed.width + .01f || missing.height > allowed.height + .01f)
+                return fail(result.key, LoadStatus::Retry, fmt::format("its frames do not fit into the {}x{} image",
+                    texture->getPixelsWide(), texture->getPixelsHigh()), now);
+        }
     }
 
     frames.apply(*atlas, std::move(document), differences, texture, changes);
