@@ -262,14 +262,16 @@ void SpriteTracker::showFrame(Update const& update, FrameChange const& change, s
         return;
     }
     if (batch) assignTexture(sprite, texture);
-    // Cocos resets these when the texture changes, which glows would not survive.
-    auto const keepsBlending = sameAlpha(sprite->m_pobTexture, texture);
-    auto const blending = sprite->getBlendFunc();
-    auto const modifiesColor = sprite->isOpacityModifyRGB();
-    sprite->setDisplayFrame(frame);
-    if (auto const now = sprite->getBlendFunc(); keepsBlending && (now.src != blending.src || now.dst != blending.dst))
-        sprite->setBlendFunc(blending);
-    if (keepsBlending && sprite->isOpacityModifyRGB() != modifiesColor) sprite->setOpacityModifyRGB(modifiesColor);
+    if (sprite->m_pobTexture != texture && sameAlpha(sprite->m_pobTexture, texture)) {
+        // Cocos resets these when the texture changes, which glows would not survive.
+        auto const blending = sprite->getBlendFunc();
+        auto const modifiesColor = sprite->isOpacityModifyRGB();
+        sprite->setDisplayFrame(frame);
+        if (auto const now = sprite->getBlendFunc(); now.src != blending.src || now.dst != blending.dst) sprite->setBlendFunc(blending);
+        if (sprite->isOpacityModifyRGB() != modifiesColor) sprite->setOpacityModifyRGB(modifiesColor);
+    } else {
+        sprite->setDisplayFrame(frame);
+    }
     if (customSize) sprite->setContentSize(size);
     setFlags(sprite, 0);
 }
