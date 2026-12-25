@@ -71,7 +71,7 @@ struct Atlas {
  */
 class FrameTable final {
 public:
-    static FrameTable& get();
+    static FrameTable& get() { return s_instance ? *s_instance : create(); }
 
     // Called by the hooks.
 
@@ -177,6 +177,7 @@ private:
         std::size_t operator()(std::string_view name) const { return std::hash<std::string_view>()(name); }
     };
 
+    static FrameTable& create();
     FrameId findName(std::string_view name) const;
     FrameId takeSlot();
     FrameId slotFor(std::string_view name, cocos2d::CCSpriteFrame* frame = nullptr);
@@ -195,6 +196,8 @@ private:
     void captureAlias(Atlas& atlas, std::string_view name, std::string_view target, bool loading);
     void applyAliases(Atlas& atlas, AtlasDocument const& document,
         std::vector<FrameChange> const& before, std::vector<FrameChange>& result);
+
+    static inline FrameTable* s_instance = nullptr;
 
     std::unordered_map<std::string, FrameId, NameHash, std::equal_to<>> m_names;
     // Index zero is unused.

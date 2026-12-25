@@ -34,7 +34,7 @@ struct ResizedTexture {
  */
 class SpriteTracker final {
 public:
-    static SpriteTracker& get();
+    static SpriteTracker& get() { return s_instance ? *s_instance : create(); }
 
     // Called by the hooks, for every sprite in the game.
 
@@ -51,7 +51,10 @@ public:
      * move a sheet to a new image, after which animations bring frames whose
      * texture differs from the batch. Returns whether the sprite may show it.
      */
-    bool prepareBatch(cocos2d::CCSprite* sprite, cocos2d::CCSpriteFrame* frame);
+    bool prepareBatch(cocos2d::CCSprite* sprite, cocos2d::CCSpriteFrame* frame) {
+        // Unless an edit caused it, a mismatch is none of our business.
+        return !FrameTable::get().hasChangedImage() || prepareChangedBatch(sprite, frame);
+    }
 
     /** Everything showing the first frame of a pair is showing the second one, with the same name. */
     void replace(std::span<std::pair<FrameId, FrameId> const> frames);
@@ -88,9 +91,13 @@ private:
         ResizedTexture const* resized = nullptr;
     };
 
+    static SpriteTracker& create();
     bool onMainThread() const { return GetCurrentThreadId() == m_mainThread; }
     void forget(void const* node);
-    void forgetLateDeaths();
+    void forgetLateDeaths() {
+        if (m_hasLateDeaths.load(std::memory_order_acquire)) forgetNodesOfOtherThreads();
+    }
+    void forgetNodesOfOtherThreads();
     cocos2d::CCSpriteBatchNode* liveBatch(cocos2d::CCSprite* sprite);
     static bool shows(cocos2d::CCSprite* sprite, Record const& record, FrameLook const& look);
     bool moveBatch(cocos2d::CCSpriteBatchNode* batch, cocos2d::CCTexture2D* texture,
@@ -100,6 +107,9 @@ private:
     static void recomputeRect(cocos2d::CCSprite* sprite);
     static void fillTexture(cocos2d::CCSprite* sprite, cocos2d::CCSize oldSize);
     void setFlags(cocos2d::CCSprite* sprite, std::uint32_t flags);
+    bool prepareChangedBatch(cocos2d::CCSprite* sprite, cocos2d::CCSpriteFrame* frame);
+
+    static inline SpriteTracker* s_instance = nullptr;
 
     DWORD const m_mainThread = GetCurrentThreadId();
     PointerMap<Record> m_sprites;

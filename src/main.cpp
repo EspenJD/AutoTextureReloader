@@ -242,14 +242,15 @@ class $modify(NativeWindow, CCEGLView) {
 };
 
 $on_mod(Loaded) {
+    // Whoever creates these decides which thread counts as the game's.
+    auto& frames = FrameTable::get();
+    SpriteTracker::get();
     g_lifetimesHooked = hookLifetimes();
     if (!g_lifetimesHooked) {
         log::error("This version of Geometry Dash is not supported; live texture reload is off");
         return;
     }
-    // Whoever creates this decides which thread counts as the game's.
-    SpriteTracker::get();
-    FrameTable::get().onFirstAlias([](bool loading) {
+    frames.onFirstAlias([](bool loading) {
         auto const enable = [] {
             if (!g_aliasHook) return;
             if (auto const enabled = g_aliasHook->enable(); enabled.isErr())

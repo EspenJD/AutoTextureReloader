@@ -50,10 +50,9 @@ void assignTexture(CCSprite* sprite, CCTexture2D* texture) {
 
 } // namespace
 
-SpriteTracker& SpriteTracker::get() {
+SpriteTracker& SpriteTracker::create() {
     // Never destroyed: hooks can still run while the process shuts down.
-    static auto& instance = *new SpriteTracker;
-    return instance;
+    return *(s_instance = new SpriteTracker);
 }
 
 void SpriteTracker::spriteCreated(CCSprite* sprite) {
@@ -97,6 +96,7 @@ void SpriteTracker::frameLookedUp(char const* name, CCSpriteFrame* frame) {
     if (!onMainThread()) return;
     auto& frames = FrameTable::get();
     auto const alias = frame ? frames.aliasId(name) : 0;
+    if (!alias && !m_alias) return;
     frames.use(alias);
     frames.unuse(std::exchange(m_alias, alias));
     m_aliasFrame = frame;
@@ -122,8 +122,7 @@ void SpriteTracker::nodeDestroyed(CCNode* node) {
     m_hasLateDeaths.store(true, std::memory_order_release);
 }
 
-void SpriteTracker::forgetLateDeaths() {
-    if (!m_hasLateDeaths.load(std::memory_order_acquire)) return;
+void SpriteTracker::forgetNodesOfOtherThreads() {
     std::lock_guard lock(m_lateMutex);
     // Every function which adds a node comes here first, so an address cannot
     // have been reused yet.
@@ -300,10 +299,9 @@ void SpriteTracker::fillTexture(CCSprite* sprite, CCSize oldSize) {
     if (!same(content, oldSize)) sprite->setContentSize(content);
 }
 
-bool SpriteTracker::prepareBatch(CCSprite* sprite, CCSpriteFrame* frame) {
-    // Unless an edit caused it, a mismatch is none of our business.
+bool SpriteTracker::prepareChangedBatch(CCSprite* sprite, CCSpriteFrame* frame) {
     auto const texture = frame->m_pobTexture;
-    if (!texture || texture == sprite->m_pobTexture || !FrameTable::get().hasChangedImage() || !onMainThread()) return true;
+    if (!texture || texture == sprite->m_pobTexture || !onMainThread()) return true;
     auto const batch = liveBatch(sprite);
     // Cocos would ask the deleted batch for its texture.
     if (!batch) return false;

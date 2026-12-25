@@ -77,10 +77,9 @@ bool FrameLook::operator==(FrameLook const& other) const {
         && offset.equals(other.offset) && size.equals(other.size);
 }
 
-FrameTable& FrameTable::get() {
+FrameTable& FrameTable::create() {
     // Never destroyed: hooks can still run while the process shuts down.
-    static auto& instance = *new FrameTable;
-    return instance;
+    return *(s_instance = new FrameTable);
 }
 
 FrameId FrameTable::findName(std::string_view name) const {
