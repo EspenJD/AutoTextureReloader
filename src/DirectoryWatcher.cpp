@@ -184,7 +184,8 @@ bool DirectoryWatcher::readNotifications(unsigned char const* buffer, std::size_
             auto key = fileKey(path);
             if (isWatched(key)) changed(std::move(path), structural);
             else if (record->Action == FILE_ACTION_REMOVED || record->Action == FILE_ACTION_RENAMED_OLD_NAME) {
-                gone.insert(std::move(key));
+                // Usually it was the temporary file of an editor.
+                if (m_folders.contains(key)) gone.insert(std::move(key));
             } else if (structural) {
                 auto const attributes = GetFileAttributesW(path.c_str());
                 if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) complete = false;
@@ -212,11 +213,20 @@ void DirectoryWatcher::removed(std::unordered_set<FileKey> const& directories) {
     });
 }
 
+void DirectoryWatcher::rememberFolders(std::wstring_view file) {
+    for (auto end = file.rfind(L'\\'); end && end != file.npos; end = file.rfind(L'\\', end - 1)) {
+        auto const folder = file.substr(0, end);
+        if (m_folders.contains(folder)) return;
+        m_folders.emplace(folder);
+    }
+}
+
 void DirectoryWatcher::changed(std::filesystem::path path, bool structural) {
     auto key = fileKey(path);
     Stamp stamp;
     if (stampOf(path, stamp)) {
         auto const added = m_known.insert_or_assign(key, Known{stamp, m_scan}).second;
+        if (added) rememberFolders(key);
         structural = structural || added;
     } else {
         structural = true;
@@ -246,7 +256,10 @@ void DirectoryWatcher::rescan(bool report) {
         if (known != m_known.end()) known->second.scan = scan;
         if (known != m_known.end() && known->second.stamp == stamp) return;
         if (report) suspects.push_back(directory / data.cFileName);
-        else m_known[key] = {stamp, scan};
+        else {
+            m_known[key] = {stamp, scan};
+            rememberFolders(key);
+        }
     });
     std::erase_if(m_known, [&](auto const& entry) {
         Stamp stamp;
@@ -262,6 +275,7 @@ void DirectoryWatcher::rescan(bool report) {
         Stamp stamp;
         if (!stampOf(path, stamp)) continue;
         auto const [known, added] = m_known.try_emplace(key, Known{stamp, scan});
+        if (added) rememberFolders(key);
         if (!added && known->second.stamp == stamp) continue;
         known->second.stamp = stamp;
         m_found.push_back({std::move(path), std::move(key), added});

@@ -613,6 +613,8 @@ void testWatcher() {
     TemporaryDirectory directory;
     auto const root = directory.path;
     write(root / "existing.png", "AAAA");
+    fs::create_directories(root / "old" / "icons");
+    write(root / "old" / "icons" / "cube.png", "z");
     // Without rescans, everything here has to come from notifications.
     DirectoryWatcher watcher(root, 1h);
     watcher.waitUntilReady();
@@ -661,6 +663,9 @@ void testWatcher() {
     require(expect(inside, "a file in a directory which was moved away"), "a file which is gone was not structural");
     fs::rename(elsewhere.path / "other", root / "pack");
     require(expect(inside, "an equal-looking file in a directory which was swapped"), "a swapped file was not structural");
+    // A folder which has been there from the start, and has files only further down.
+    fs::rename(root / "old", elsewhere.path / "old");
+    require(expect(root / "old" / "icons" / "cube.png", "a file in an old directory which was moved away"), "a file of an old directory was not structural");
 }
 
 /** Make a directory look like one which OneDrive synchronizes, or like a link. */

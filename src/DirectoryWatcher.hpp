@@ -6,6 +6,8 @@
 #include <chrono>
 #include <filesystem>
 #include <mutex>
+#include <set>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -57,6 +59,7 @@ private:
     bool readNotifications(unsigned char const* buffer, std::size_t bytes);
     void changed(std::filesystem::path path, bool structural);
     void removed(std::unordered_set<FileKey> const& directories);
+    void rememberFolders(std::wstring_view file);
     void rescan(bool report);
     static bool stampOf(std::filesystem::path const& path, Stamp& stamp);
     void publish();
@@ -67,6 +70,8 @@ private:
 
     // Used by the watcher thread only.
     std::unordered_map<FileKey, Known> m_known;
+    // Every folder which contains known files, or did so once.
+    std::set<FileKey, std::less<>> m_folders;
     std::uint64_t m_scan = 0;
     std::vector<FileEvent> m_found;
 
