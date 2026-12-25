@@ -23,6 +23,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include <psapi.h>
 #include <winioctl.h>
 
 namespace {
@@ -421,12 +422,16 @@ void testPngFilters() {
         Pixels pixels(std::size_t(width) * height * 4);
         for (auto& value : pixels) value = static_cast<unsigned char>(random() % 3 ? random() : 255);
         auto const file = png(pixels, width, height, filterOf, 1 + random() % 500);
+        auto const what = "a " + std::to_string(width) + "x" + std::to_string(height) + " PNG was decoded wrongly";
         require(decoder.decode(file, false, 4096, image).status == DecodeStatus::Ok
-            && !std::memcmp(image.pixels.get(), pixels.data(), pixels.size()),
-            "a " + std::to_string(width) + "x" + std::to_string(height) + " PNG was decoded wrongly");
+            && !std::memcmp(image.pixels.get(), pixels.data(), pixels.size()), what);
+        require(decoder.decode(file, true, 4096, image).status == DecodeStatus::Ok, what);
+        for (std::size_t i = 0; i < pixels.size(); ++i)
+            require(image.pixels[i] == ((i & 3) == 3 ? pixels[i] : (pixels[i] * (pixels[i | 3] + 1)) >> 8), what + ", premultiplied");
     };
-    for (unsigned filter = 0; filter <= 4; ++filter) for (auto const width : {1u, 2u, 3u, 4u, 5u, 67u})
-        for (auto const height : {1u, 3u, 4u, 5u, 12u}) check(width, height, [=](unsigned) { return filter; });
+    // Up to eight rows are decoded together, and the rest one by one.
+    for (unsigned filter = 0; filter <= 4; ++filter) for (auto const width : {1u, 2u, 3u, 4u, 5u, 7u, 8u, 9u, 67u})
+        for (auto const height : {1u, 3u, 4u, 5u, 8u, 12u, 15u, 17u}) check(width, height, [=](unsigned) { return filter; });
     for (unsigned round = 0; round < 300; ++round) check(1 + random() % 40, 1 + random() % 40, [&](unsigned) { return random() % 5; });
 
     // Corrupted data must never turn into wrong pixels. A few bits are unused.
@@ -467,10 +472,10 @@ void testPngFilters() {
 
     // Complete files whose contents make no sense, some of them in rows which are decoded together.
     std::string const row(8, 'x');
-    for (int bad = 0; bad < 6; ++bad) {
+    for (int bad = 0; bad < 14; ++bad) {
         std::string raw;
-        for (int y = 0; y < 6; ++y) raw += (y == bad ? '\x05' : '\x01') + row;
-        require(decoder.decode(pngOf(raw, 2, 6), false, 4096, image).status == DecodeStatus::Incomplete, "an unknown filter was accepted");
+        for (int y = 0; y < 14; ++y) raw += (y == bad ? '\x05' : '\x01') + row;
+        require(decoder.decode(pngOf(raw, 2, 14), false, 4096, image).status == DecodeStatus::Incomplete, "an unknown filter was accepted");
     }
     require(decoder.decode(pngOf('\0' + row, 2, 2), false, 4096, image).status == DecodeStatus::Incomplete, "a missing row was not noticed");
     // An interlaced image has other rows: here each pixel is one.
@@ -503,6 +508,35 @@ void testPngFilters() {
     require(unexpectedFormat(L"a\\b.png", jpeg) && unexpectedFormat(L"a\\b.PNG", jpeg) && unexpectedFormat(L"b.jpg", gray)
         && unexpectedFormat(L"b.jpeg", gray), "contents which do not match the name were accepted");
     require(!unexpectedFormat(L"b.png", gray) && !unexpectedFormat(L"b.jpg", jpeg) && !unexpectedFormat(L"b.png", ""), "matching contents were refused");
+}
+
+/** The same without AVX2, which some computers lack. */
+void testOlderComputers() {
+    struct Restore {
+        bool before = std::exchange(usesAvx2(), false);
+        ~Restore() { usesAvx2() = before; }
+    } const restore;
+    testDecoding();
+    testPngFilters();
+}
+
+std::size_t privateMemory() {
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters));
+    return counters.PrivateUsage;
+}
+
+void testReleasedMemory() {
+    // Several data chunks have to be put together first, which takes a buffer as large as the file.
+    auto const file = png(pattern(2048, 2048), 2048, 2048, {}, 1 << 20);
+    ImageDecoder decoder;
+    DecodedImage image;
+    require(decoder.decode(file, false, 4096, image).status == DecodeStatus::Ok, "a large PNG");
+    auto const before = privateMemory();
+    decoder.releaseMemory();
+    auto const now = privateMemory();
+    require(now + file.size() / 2 < before, "the memory for compressed data was kept: " + std::to_string(before) + " and " + std::to_string(now));
+    require(decoder.decode(file, false, 4096, image).status == DecodeStatus::Ok, "a large PNG after releasing memory");
 }
 
 void testChangedAreas() {
@@ -959,6 +993,8 @@ int main() {
         {"atlas comparison", testAtlasChanges},
         {"image decoding", testDecoding},
         {"PNG filters", testPngFilters},
+        {"images without AVX2", testOlderComputers},
+        {"released memory", testReleasedMemory},
         {"changed image areas", testChangedAreas},
         {"directory watcher", testWatcher},
         {"directory watcher in synchronized folders", testWatcherInSynchronizedFolders},
