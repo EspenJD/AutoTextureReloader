@@ -1928,6 +1928,25 @@ private:
             check((pixelsOf(texture).at(0) & 0xFFFFFF) == 0x446688, "an image which was read before a save is used after it");
         });
         expect("it is brought up to date all the same", [] { return (pixelsOf(texture).at(0) & 0xFFFFFF) == 0x886644; }, 3000);
+        once([] {
+            CCTextureCache::sharedTextureCache()->removeTexture(texture);
+            // The same again, but the game stops for longer than the mod usually waits.
+            auto const image = new CCImage;
+            image->initWithImageFile(slashes(sheet.png()).c_str());
+            texture = new CCTexture2D;
+            texture->initWithImage(image);
+            image->release();
+            sheet["atr-background"].color = 0x668844;
+            write(sheet.png(), pngBytes(sheet));
+            sleep(1700);
+        });
+        wait(50);
+        once([] {
+            CCTextureCache::sharedTextureCache()->m_pTextures->setObject(texture, slashes(sheet.png()));
+            texture->release();
+            check((pixelsOf(texture).at(0) & 0xFFFFFF) == 0x886644, "an image which was read before a long pause is used after it");
+        });
+        expect("it is brought up to date as well", [] { return (pixelsOf(texture).at(0) & 0xFFFFFF) == 0x668844; }, 3000);
         once([] { CCTextureCache::sharedTextureCache()->removeTexture(texture); });
     }
 

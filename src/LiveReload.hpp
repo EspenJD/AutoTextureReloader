@@ -48,7 +48,9 @@ private:
     struct Edit {
         std::filesystem::path path;
         std::uint64_t serial = 0;
+        // When the file was last saved, and when the game's thread learned of it.
         Clock::time_point last;
+        Clock::time_point noticed;
         // When to try (again).
         Clock::time_point due;
         unsigned attempts = 0;

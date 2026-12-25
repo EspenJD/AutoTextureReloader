@@ -241,6 +241,7 @@ void LiveReload::note(std::vector<FileEvent> events, Clock::time_point now) {
         edit.path = std::move(event.path);
         edit.serial = m_nextSerial++;
         edit.last = m_lastEvent = event.time;
+        edit.noticed = now;
         edit.due = event.time + kSettle;
     }
     // Cocos remembers which file each resource name led to.
@@ -273,8 +274,9 @@ void LiveReload::submitNext(Clock::time_point now) {
         }
         if (!job) {
             // Not loaded, so the game will read the new version when it needs
-            // it, unless it is doing so right now.
-            if (auto const again = edit->second.last + kLookAgainAfter; now < again) {
+            // it, unless it is doing so right now. This frame may have taken
+            // long, so do not count from when the file was saved.
+            if (auto const again = edit->second.noticed + kLookAgainAfter; now < again) {
                 edit->second.due = again;
                 edit->second.attempts = 0;
                 ++edit;
