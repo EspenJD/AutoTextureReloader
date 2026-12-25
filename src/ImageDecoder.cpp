@@ -5,7 +5,7 @@
 #include <Windows.h>
 #include <objbase.h>
 #include <wincodec.h>
-#include <emmintrin.h>
+#include <immintrin.h>
 #include <intrin.h>
 
 #include <algorithm>
@@ -35,24 +35,17 @@ std::uint32_t bigEndian(char const* at) {
 /** Multiply colors by alpha as Cocos does, c * (a + 1) / 256 rounded down. */
 void premultiplyRow(unsigned char* row, unsigned pixels) {
     auto const zero = _mm_setzero_si128();
-    auto const one = _mm_set1_epi16(1);
-    // Multiplying alpha itself by 256 leaves it unchanged after the shift.
     auto const colorLanes = _mm_set_epi16(0, -1, -1, -1, 0, -1, -1, -1);
-    auto const alphaFactor = _mm_set_epi16(256, 0, 0, 0, 256, 0, 0, 0);
-    auto const alphaMask = _mm_set1_epi32(static_cast<int>(0xFF000000));
+    // Multiplying alpha itself by 256 leaves it unchanged after the shift.
+    auto const added = _mm_set_epi16(256, 1, 1, 1, 256, 1, 1, 1);
     auto const scale = [&](__m128i colors) {
-        auto alpha = _mm_shufflehi_epi16(_mm_shufflelo_epi16(colors, _MM_SHUFFLE(3, 3, 3, 3)), _MM_SHUFFLE(3, 3, 3, 3));
-        auto const factor = _mm_or_si128(_mm_and_si128(_mm_add_epi16(alpha, one), colorLanes), alphaFactor);
-        return _mm_srli_epi16(_mm_mullo_epi16(colors, factor), 8);
+        auto const alpha = _mm_shufflehi_epi16(_mm_shufflelo_epi16(colors, _MM_SHUFFLE(3, 3, 3, 3)), _MM_SHUFFLE(3, 3, 3, 3));
+        return _mm_srli_epi16(_mm_mullo_epi16(colors, _mm_add_epi16(_mm_and_si128(alpha, colorLanes), added)), 8);
     };
     unsigned i = 0;
     for (; i + 4 <= pixels; i += 4) {
         auto const at = reinterpret_cast<__m128i*>(row + i * 4);
         auto const source = _mm_loadu_si128(at);
-        auto const alpha = _mm_and_si128(source, alphaMask);
-        // Sheets are mostly fully opaque or fully transparent.
-        if (_mm_movemask_epi8(_mm_cmpeq_epi32(alpha, alphaMask)) == 0xFFFF) continue;
-        if (_mm_movemask_epi8(_mm_cmpeq_epi32(alpha, zero)) == 0xFFFF) { _mm_storeu_si128(at, zero); continue; }
         _mm_storeu_si128(at, _mm_packus_epi16(
             scale(_mm_unpacklo_epi8(source, zero)), scale(_mm_unpackhi_epi8(source, zero))));
     }
@@ -61,6 +54,24 @@ void premultiplyRow(unsigned char* row, unsigned pixels) {
         for (int channel = 0; channel < 3; ++channel)
             pixel[channel] = static_cast<unsigned char>((pixel[channel] * (pixel[3] + 1u)) >> 8);
     }
+}
+
+/** The same with AVX2; returns how many pixels it did. */
+__attribute__((target("avx2"))) unsigned premultiplyWide(unsigned char* row, unsigned pixels) {
+    auto const zero = _mm256_setzero_si256();
+    auto const colorLanes = _mm256_set1_epi64x(0x0000FFFFFFFFFFFF), added = _mm256_set1_epi64x(0x0100000100010001);
+    auto const scale = [&](__m256i colors) __attribute__((target("avx2"), always_inline)) {
+        auto const alpha = _mm256_shufflehi_epi16(_mm256_shufflelo_epi16(colors, _MM_SHUFFLE(3, 3, 3, 3)), _MM_SHUFFLE(3, 3, 3, 3));
+        return _mm256_srli_epi16(_mm256_mullo_epi16(colors, _mm256_add_epi16(_mm256_and_si256(alpha, colorLanes), added)), 8);
+    };
+    unsigned i = 0;
+    for (; i + 8 <= pixels; i += 8) {
+        auto const at = reinterpret_cast<__m256i*>(row + i * 4);
+        auto const source = _mm256_loadu_si256(at);
+        _mm256_storeu_si256(at, _mm256_packus_epi16(
+            scale(_mm256_unpacklo_epi8(source, zero)), scale(_mm256_unpackhi_epi8(source, zero))));
+    }
+    return i;
 }
 
 std::uint64_t mix(std::uint64_t a, std::uint64_t b) {
@@ -168,6 +179,7 @@ std::shared_ptr<TileGrid const> finishPixels(unsigned char* pixels, unsigned wid
     grid->width = width;
     grid->height = height;
     grid->premultiplied = premultiply;
+    auto const wide = usesAvx2();
     auto const columns = tilesAcross(width);
     grid->tiles.reserve(std::size_t(columns) * tilesAcross(height));
     std::vector<TileHash> hashes(columns);
@@ -175,7 +187,10 @@ std::shared_ptr<TileGrid const> finishPixels(unsigned char* pixels, unsigned wid
     constexpr std::size_t tileBytes = TileGrid::kTile * 4;
     for (unsigned y = 0; y < height; ++y) {
         auto const row = pixels + y * stride;
-        if (premultiply) premultiplyRow(row, width);
+        if (premultiply) {
+            auto const done = wide ? premultiplyWide(row, width) : 0;
+            premultiplyRow(row + done * std::size_t(4), width - done);
+        }
         for (unsigned column = 0; column < columns; ++column) {
             auto const offset = column * tileBytes;
             hashes[column].add(row + offset, std::min(tileBytes, stride - offset));
