@@ -32,7 +32,8 @@ public:
     static std::size_t bufferSize(unsigned width, unsigned height);
     /** Decode a complete file. The pixels end up tightly packed at the start of buffer. */
     Status decode(std::string_view encoded, Header const& header, unsigned char* buffer);
-    void releaseMemory() { m_compressed = {}; }
+    /** Clearing the string would keep its memory. */
+    void releaseMemory() { std::string().swap(m_compressed); }
 
 private:
     libdeflate_decompressor* m_decompressor = nullptr;
