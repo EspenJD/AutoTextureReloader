@@ -9,6 +9,9 @@ struct libdeflate_decompressor;
 
 namespace atr {
 
+/** Whether the computer can handle twice as many pixels at once. Tests switch it off to try the other way too. */
+bool& usesAvx2();
+
 /**
  * A fast decoder for the PNGs which matter here: 8-bit RGBA without
  * interlacing, the format of every large sheet in the game. It takes about a
