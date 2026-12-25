@@ -2126,6 +2126,51 @@ private:
             once([this] { if (gap > 25) m_broken.clear(); });
             neverBroken("a plist which is saved right after its image is applied together with it");
         }
+        // Something which could not be used is still waiting when both are saved again.
+        for (bool const imageFirst : {true, false}) for (int round = 0; round < 3; ++round) {
+            once([=] {
+                auto waiting = sheet;
+                if (!imageFirst) { waiting.width ^= 96; write(sheet.png(), pngBytes(waiting)); }
+                sheet.width = waiting.width;
+                write(sheet.plist(), "<plist><dict><key>frames</key></nonsense>");
+            });
+            wait(500);
+            swap([=](std::string const& image, std::string const& text) {
+                auto const start = Clock::now();
+                auto saved = start;
+                gap = 0;
+                auto const next = [&](fs::path const& path, std::string const& bytes) {
+                    write(path, bytes);
+                    gap = std::max(gap.load(), elapsedMs(saved));
+                    saved = Clock::now();
+                };
+                imageFirst ? next(sheet.png(), image) : next(sheet.plist(), text);
+                // Other files of the same export come in between.
+                while (elapsedMs(start) < 80) { sleep(4); next(root() / "never-loaded.plist", "<plist>"); }
+                imageFirst ? next(sheet.plist(), text) : next(sheet.png(), image);
+            });
+            once([this] { if (gap > 25) m_broken.clear(); });
+            neverBroken(imageFirst ? "an image does not take a broken plist for its own" : "a plist does not take a waiting image for its own");
+        }
+        once([this] {
+            auto const before = sheet;
+            sheet.width ^= 96;
+            std::swap(sheet["atr-order-a"].x, sheet["atr-order-b"].x);
+            allowOnly({before, sheet});
+            startWriter([old = plistText(before), image = pngBytes(sheet), text = plistText(sheet)] {
+                auto start = Clock::now();
+                write(sheet.plist(), old);
+                while (elapsedMs(start) < 5) std::this_thread::yield();
+                start = Clock::now();
+                write(sheet.png(), image);
+                while (elapsedMs(start) < 80) sleep(1);
+                write(sheet.plist(), text);
+                gap = elapsedMs(start);
+            });
+        });
+        expect("two frames change places in a larger image", [this] { return allShow(); });
+        once([this] { if (gap > 110) m_broken.clear(); });
+        neverBroken("a larger image does not take an unchanged plist from just before for its own");
         swap([](std::string const& image, std::string const& text) {
             std::error_code error;
             fs::remove(sheet.plist(), error);

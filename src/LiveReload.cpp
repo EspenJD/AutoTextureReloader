@@ -230,7 +230,6 @@ void LiveReload::note(std::vector<FileEvent> events, Clock::time_point now) {
         if (!edit.blocked) continue;
         edit.blocked = false;
         edit.attempts = 0;
-        edit.last = now;
         edit.due = now + kSettle;
     }
     bool structural = false;
@@ -426,11 +425,17 @@ void LiveReload::finish(ReloadResult result, Clock::time_point now) {
     auto const alone = result.image && m_active->files.size() == 1;
     // Once an image and all of its plists have been saved, no other file
     // matters. Until then, a tool may be writing all images before the plists.
+    // What is left from an earlier save may be about to be replaced as well.
     auto last = m_lastEvent;
-    if (result.image && std::ranges::none_of(m_active->files, [](auto const& file) { return !file.second; })) {
-        last = {};
-        for (auto const& [key, serial] : m_active->files)
-            if (auto const edit = m_edits.find(key); edit != m_edits.end()) last = std::max(last, edit->second.last);
+    if (auto const image = result.image ? m_edits.find(m_active->imageKey) : m_edits.end(); image != m_edits.end()) {
+        auto const saved = image->second.last;
+        auto newest = saved;
+        if (std::ranges::all_of(m_active->files, [&](auto const& file) {
+                auto const edit = m_edits.find(file.first);
+                if (edit == m_edits.end()) return false;
+                newest = std::max(newest, edit->second.last);
+                return edit->second.last + kQuiet >= saved && edit->second.last <= saved + kLongestQuiet;
+            })) last = newest;
     }
     if (!alone && now - last < kQuiet) {
         if (!m_waiting) m_waiting = now;
@@ -515,11 +520,10 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
     for (auto const& atlas : result.atlases) {
         if (!atlas.edited) continue;
         if (atlas.status == LoadStatus::Ok) {
-            // One saved long before the image may belong to the image's old version.
+            // One saved before the image may belong to the image's old version.
             auto const edit = m_edits.find(atlas.key);
             plistArrived = plistArrived || atlas.notAtlas || (atlas.previous && !atlas.changes.empty())
-                || (edit != m_edits.end() && imageEdit != m_edits.end()
-                    && edit->second.last + kSettle >= imageEdit->second.last);
+                || (edit != m_edits.end() && imageEdit != m_edits.end() && edit->second.last >= imageEdit->second.last);
             continue;
         }
         fail(atlas.key, atlas.status, atlas.message, now);
