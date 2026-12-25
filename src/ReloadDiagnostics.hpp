@@ -10,6 +10,8 @@ namespace atr::diagnostics {
 struct Counters {
     std::uint64_t ticks = 0;
     std::uint64_t imageRequests = 0, imageUploads = 0, stagedUploads = 0, uploadedBytes = 0;
+    // Changes which were larger than the memory lent to the worker in advance.
+    std::uint64_t stagingRequests = 0;
     std::uint64_t atlasCommits = 0, framesChanged = 0;
     // Edits which only needed new pixels, or only new frame metadata.
     std::uint64_t pixelOnlyUpdates = 0, metadataOnlyUpdates = 0;

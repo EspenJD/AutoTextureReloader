@@ -36,6 +36,9 @@ constexpr unsigned kMaxRestarts = 3;
 // Uploading while the GPU still reads the previous image would take longer.
 constexpr unsigned kMaxStagingWaits = 10;
 constexpr std::size_t kStageFrom = 512 * 1024;
+// Lent to the worker before it is known how much has changed. Asking for more
+// afterwards takes another frame.
+constexpr std::size_t kUsualChange = 4 * 1024 * 1024;
 
 std::string_view lastComponent(std::string_view path) {
     auto const slash = path.find_last_of("/\\");
@@ -362,9 +365,8 @@ void LiveReload::planImage(Edit const& edit, std::vector<CCTexture2D*> const& te
     }
     m_active->premultiplied = request.premultiplied;
     // Without a version to compare with, the whole image will be uploaded.
-    auto const size = std::size_t(request.currentWidth) * request.currentHeight * 4;
-    if (m_staging.held()) job.staging = m_staging.acquire(1);
-    else if (!request.applied && size >= kStageFrom) job.staging = m_staging.acquire(size);
+    if (auto const size = std::size_t(request.currentWidth) * request.currentHeight * 4; size >= kStageFrom)
+        job.staging = m_staging.acquire(request.applied ? std::min(size, kUsualChange) : size);
 
     auto& frames = FrameTable::get();
     auto const add = [&](std::filesystem::path const& path, FileKey const& key, Atlas const* atlas) {
@@ -580,6 +582,7 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
         m_active->stagingRequested = true;
         if (auto const memory = m_staging.acquire(areaBytes(image->areas)); !memory.empty()) {
             m_active->id = m_nextJob++;
+            ++diagnostics::counters().stagingRequests;
             m_worker.stage(m_active->id, image->image, image->areas, memory);
             return Outcome::Hold;
         }
