@@ -1,5 +1,7 @@
 #include "SpriteTracker.hpp"
 
+#include <emmintrin.h>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -22,6 +24,13 @@ bool isEmpty(CCSize const& size) { return size.width <= 0 || size.height <= 0; }
 bool sameAlpha(CCTexture2D* a, CCTexture2D* b) {
     return a && b && a->hasPremultipliedAlpha() == b->hasPremultipliedAlpha();
 }
+
+/** Sprites are scattered over the memory, and waiting for each takes longer than changing it. */
+void fetch(CCSprite* sprite) {
+    for (std::size_t at = 0; at < sizeof(CCSprite); at += 64)
+        _mm_prefetch(reinterpret_cast<char const*>(sprite) + at, _MM_HINT_T0);
+}
+constexpr std::size_t kFetchAhead = 6;
 
 /** Change which frame something uses. */
 void setFrame(FrameId& frame, FrameId id) {
@@ -184,8 +193,10 @@ void SpriteTracker::refresh(std::span<FrameChange> changes, std::span<ResizedTex
     };
     for (auto const& update : m_updates) update.sprite->retain();
     Finish const finish{*this};
-    for (auto const& update : m_updates) {
+    for (std::size_t i = 0; i < m_updates.size(); ++i) {
+        auto const& update = m_updates[i];
         auto const sprite = update.sprite;
+        if (i + kFetchAhead < m_updates.size()) fetch(m_updates[i + kFetchAhead].sprite);
         m_refreshing = sprite;
         if (update.change) {
             showFrame(update, changes[update.change - 1], changes);
