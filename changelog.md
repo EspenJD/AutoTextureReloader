@@ -1,3 +1,12 @@
+# 1.3.2
+
+- Large images are on screen sooner after saving: about 60 instead of 80 ms for a 4096x4096 sheet
+- Exporting many images and PLISTs at once shows each pair as soon as both files are saved
+- Edits take less of the game's time when tens of thousands of sprites are loaded
+- Fixed a short freeze when another mod replaced a sheet which thousands of sprites were using
+- Fixed an image which is saved again and again holding up all other edits
+- Fixed some memory never being given back after editing a large image or leaving a large level
+
 # 1.3.1
 
 - Works together with Texture Loader and other mods which load sprite sheets or textures in their own way

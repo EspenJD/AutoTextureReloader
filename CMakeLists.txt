@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(AutoTextureReloader VERSION 1.3.1 LANGUAGES CXX)
+project(AutoTextureReloader VERSION 1.3.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
