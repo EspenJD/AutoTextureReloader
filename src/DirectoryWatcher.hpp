@@ -20,6 +20,8 @@ struct FileEvent {
     FileKey key;
     // The file appeared or disappeared, so cached path lookups may be stale.
     bool structural = false;
+    // When it was noticed, which can be a while before the next frame.
+    std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
 };
 
 /**

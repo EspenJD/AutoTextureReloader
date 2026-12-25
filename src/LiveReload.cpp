@@ -237,10 +237,9 @@ void LiveReload::note(std::vector<FileEvent> events, Clock::time_point now) {
         edit = {};
         edit.path = std::move(event.path);
         edit.serial = m_nextSerial++;
-        edit.last = now;
-        edit.due = now + kSettle;
+        edit.last = m_lastEvent = event.time;
+        edit.due = event.time + kSettle;
     }
-    m_lastEvent = now;
     // Cocos remembers which file each resource name led to.
     if (structural) CCFileUtils::sharedFileUtils()->purgeCachedEntries();
 }
@@ -504,10 +503,11 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
     for (auto const& atlas : result.atlases) {
         if (!atlas.edited) continue;
         if (atlas.status == LoadStatus::Ok) {
-            // One saved before the image may belong to the image's old version.
+            // One saved long before the image may belong to the image's old version.
             auto const edit = m_edits.find(atlas.key);
             plistArrived = plistArrived || atlas.notAtlas || (atlas.previous && !atlas.changes.empty())
-                || (edit != m_edits.end() && imageEdit != m_edits.end() && edit->second.last >= imageEdit->second.last);
+                || (edit != m_edits.end() && imageEdit != m_edits.end()
+                    && edit->second.last + kSettle >= imageEdit->second.last);
             continue;
         }
         fail(atlas.key, atlas.status, atlas.message, now);

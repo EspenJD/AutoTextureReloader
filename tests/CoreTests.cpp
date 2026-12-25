@@ -629,10 +629,17 @@ void testWatcher() {
         return structural;
     };
     auto const time = fs::last_write_time(root / "existing.png");
-    auto const start = Clock::now();
+    auto start = Clock::now();
     write(root / "existing.png", "BBBB");
     require(!expect(root / "existing.png", "a modified file"), "a modification was reported as structural");
     require(Clock::now() - start < 200ms, "a modification was reported late");
+    // Events tell when they happened, even if nobody asks for a while.
+    start = Clock::now();
+    write(root / "existing.png", "EEEE");
+    std::this_thread::sleep_for(300ms);
+    auto const waiting = watcher.takeChanges();
+    auto const event = eventFor(waiting, root / "existing.png");
+    require(event && event->time >= start && event->time < start + 200ms, "an event has the wrong time");
     write(root / "existing.png", "CCCC");
     fs::last_write_time(root / "existing.png", time);
     expect(root / "existing.png", "a same-size change with a restored time");
