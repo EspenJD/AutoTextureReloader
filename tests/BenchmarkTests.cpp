@@ -213,13 +213,15 @@ bool prepare(Sheet& sheet) {
         writeText(sheet.variant(kind), *contents);
     }
     writeText(sheet.live(".plist"), base);
+    line(fmt::format("NOTE fixture {}: {}x{}, {} frames", sheet.source, pixels.width, pixels.height, sheet.frames.size()));
+    return !sheet.frames.empty();
+}
 
+bool load(Sheet& sheet) {
     sheet.texture = CCTextureCache::sharedTextureCache()->addImage(text(sheet.live(".png")).c_str(), false);
     if (!sheet.texture) return false;
     CCSpriteFrameCache::sharedSpriteFrameCache()->addSpriteFramesWithFile(text(sheet.live(".plist")).c_str(), sheet.texture);
-    line(fmt::format("NOTE fixture {}: {}x{}, {} frames", sheet.source, pixels.width, pixels.height, sheet.frames.size()));
-    return !sheet.frames.empty()
-        && CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(sheet.frames.front().c_str());
+    return CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(sheet.frames.front().c_str());
 }
 
 struct DestructionMarker final : CCObject {
@@ -410,7 +412,10 @@ private:
             line(fmt::format("NOTE renderer {} / {}", reinterpret_cast<char const*>(glGetString(GL_RENDERER)),
                 reinterpret_cast<char const*>(glGetString(GL_VERSION))));
         });
-        wait(3000);
+        // Creating the files must not count as the first edit of a sheet.
+        wait(1500);
+        once([] { check(load(g_large) && load(g_dense), "loaded the fixtures"); });
+        wait(1500);
         idle("empty scene");
         // Visible sprites from both sheets, half of them in batches.
         once([this] {
@@ -438,6 +443,11 @@ private:
                 edit(label, swaps, uploads, commits);
             }
         };
+        // The mod knows nothing yet to compare these with.
+        edit("4096x4096 image, first save", {{g_large.variant("small.png"), g_large.live(".png")}}, 1, 0);
+        edit("4096x4096 image, back again", {{g_large.variant("base.png"), g_large.live(".png")}}, 1, 0);
+        edit("3444 frames, first save", {{g_dense.variant("small.plist"), g_dense.live(".plist")}}, 0, 1);
+        edit("3444 frames, back again", {{g_dense.variant("base.plist"), g_dense.live(".plist")}}, 0, 1);
         both("4096x4096 image, small repaint", 3, g_large, {"small.png"}, 1, 0);
         both("4096x4096 image, full repaint", 2, g_large, {"full.png"}, 1, 0);
         both("571 frames, one offset", 2, g_large, {"small.plist"}, 0, 1);
