@@ -64,6 +64,9 @@ public:
      */
     void refresh(std::span<FrameChange> changes, std::span<ResizedTexture const> resized);
 
+    /** Give back memory which a large level has left behind. */
+    void releaseMemory() { m_sprites.shrink(); }
+
     std::size_t spriteCount() const { return m_sprites.size(); }
     bool isTracked(cocos2d::CCSprite* sprite) { return m_sprites.contains(sprite); }
 

@@ -22,6 +22,7 @@ class PointerMap {
 
 public:
     std::size_t size() const { return m_size; }
+    std::size_t capacity() const { return m_entries.size(); }
     bool empty() const { return m_size == 0; }
 
     Value* find(void const* key) {
@@ -38,7 +39,7 @@ public:
     /** The value stored for key, inserting a default value when it is new. */
     std::pair<Value*, bool> insert(void const* key) {
         // Growing at 70% keeps probe sequences short.
-        if ((m_size + 1) * 10 > m_entries.size() * 7) grow();
+        if ((m_size + 1) * 10 > m_entries.size() * 7) resize(m_entries.empty() ? kSmallest : m_entries.size() * 2);
         for (auto index = home(key);; index = next(index)) {
             auto& entry = m_entries[index];
             if (entry.key == key) return {&entry.value, false};
@@ -78,6 +79,14 @@ public:
 
     bool erase(void const* key) { return erase(key, [](Value const&) {}); }
 
+    /** Give back memory if most of it is unused, as after leaving a large level. */
+    void shrink() {
+        auto capacity = kSmallest;
+        // Leaves room, so that growing again is not needed right away.
+        while (m_size * 4 > capacity) capacity *= 2;
+        if (capacity * 4 <= m_entries.size()) resize(capacity);
+    }
+
     /** Visit every entry. The callback must not change the map. */
     template <class Visit>
     void forEach(Visit&& visit) {
@@ -86,6 +95,7 @@ public:
     }
 
 private:
+    static constexpr std::size_t kSmallest = 64;
     struct Entry {
         void const* key = nullptr;
         Value value{};
@@ -99,8 +109,8 @@ private:
     }
     std::size_t next(std::size_t index) const { return (index + 1) & m_mask; }
 
-    void grow() {
-        auto const capacity = m_entries.empty() ? std::size_t(64) : m_entries.size() * 2;
+    /** The capacity must be a power of two. */
+    void resize(std::size_t capacity) {
         std::vector<Entry> old(capacity);
         old.swap(m_entries);
         m_mask = capacity - 1;

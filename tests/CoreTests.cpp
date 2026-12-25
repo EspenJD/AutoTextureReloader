@@ -193,6 +193,20 @@ void testPointerMap() {
     map.forEach([&](void const* address, std::uint32_t value) { ++visited; require(reference.at(address) == value, "forEach() is wrong"); });
     require(visited == reference.size() && map.size() == reference.size(), "sizes differ");
     require(!map.find(nullptr) && !map.erase(nullptr), "null was found");
+
+    // Shrinking keeps every value, and only happens when most of the memory is unused.
+    auto const full = map.capacity();
+    map.shrink();
+    require(map.capacity() == full, "a map in use was shrunk");
+    for (std::size_t left : {200u, 20u, 0u}) {
+        while (reference.size() > left) { map.erase(reference.begin()->first); reference.erase(reference.begin()); }
+        map.shrink();
+        require(map.size() == left && map.capacity() < std::max<std::size_t>(256, left * 32), "a map was not shrunk");
+        for (auto const& [address, value] : reference) require(map.find(address) && *map.find(address) == value, "shrink() lost a value");
+        require(!map.find(&map), "shrink() invented a value");
+    }
+    for (std::uint32_t i = 1; i <= 1000; ++i) *map.insert(reinterpret_cast<void const*>(std::uintptr_t(i * 64))).first = i;
+    for (std::uint32_t i = 1; i <= 1000; ++i) require(*map.find(reinterpret_cast<void const*>(std::uintptr_t(i * 64))) == i, "a map cannot grow after shrinking");
 }
 
 void testFileKeys() {

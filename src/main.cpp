@@ -219,7 +219,9 @@ class $modify(SheetFileWithTexture, CCSpriteFrameCache) {
 class $modify(ReloadStart, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
-        if (g_lifetimesHooked) LiveReload::start();
+        if (!g_lifetimesHooked) return true;
+        LiveReload::start();
+        SpriteTracker::get().releaseMemory();
         return true;
     }
 };

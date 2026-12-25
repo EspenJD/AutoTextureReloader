@@ -159,6 +159,8 @@ void SpriteTracker::setFlags(CCSprite* sprite, std::uint32_t flags) {
 void SpriteTracker::refresh(std::span<FrameChange> changes, std::span<ResizedTexture const> resized) {
     if (changes.empty() && resized.empty()) return;
     forgetLateDeaths();
+    // Going through all records takes as long as their table is large.
+    releaseMemory();
     auto& frames = FrameTable::get();
     m_decisions.assign(frames.idLimit(), 0);
     for (std::size_t i = 0; i < changes.size(); ++i) {
