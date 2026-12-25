@@ -318,10 +318,8 @@ void FrameTable::capture(CCDictionary* dictionary, CCTexture2D* texture, char co
     atlas.textureName = stringIn(metadata, "textureFileName");
     if (atlas.textureName.empty()) atlas.textureName = stringIn(metadata, "realTextureFileName");
 
-    if (atlas.frames.empty()) {
-        atlas.frames.reserve(frames->count());
-        m_slots.reserve(m_slots.size() + frames->count());
-    }
+    // Reserving slots as well would move all of them for every new sheet.
+    if (atlas.frames.empty()) atlas.frames.reserve(frames->count());
     // Other sheets whose names now belong to this one.
     std::vector<Atlas*> losers;
     for (auto element = frames->m_pElements; element; element = static_cast<CCDictElement*>(element->hh.next)) {
