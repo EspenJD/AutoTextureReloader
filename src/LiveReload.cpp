@@ -566,8 +566,13 @@ LiveReload::Outcome LiveReload::apply(ReloadResult& result, Clock::time_point no
         }
         // fail() can have dropped the edit, so do not reuse imageEdit.
         auto const edit = m_edits.find(active.imageKey);
-        if (describesSheet && !plistArrived && edit != m_edits.end() && now - edit->second.last < kPlistExpected)
-            return Outcome::Hold;
+        if (describesSheet && !plistArrived && edit != m_edits.end() && now - edit->second.last < kPlistExpected) {
+            if (isLatest(*edit)) return Outcome::Hold;
+            // It has been saved again. Waiting with the old version for the end
+            // of a series of saves would keep every other edit waiting as well.
+            edit->second.due = std::max(edit->second.due, edit->second.last + kPlistExpected);
+            return Outcome::Done;
+        }
     }
 
     if (image && !image->staged && !m_active->stagingRequested && areaBytes(image->areas) >= kStageFrom) {
