@@ -103,6 +103,9 @@ function Invoke-GameTest([string]$LaunchFlag, [string]$ReportName, [int]$Timeout
     Write-Output ('{0,-36} {1,4} checks passed' -f $LaunchFlag, $passed)
 }
 
+# Without Steam, the game ends at once and does not say why.
+if (-not (Get-Process -Name steam -ErrorAction SilentlyContinue)) { throw 'Steam must be running, and signed in to an account with Geometry Dash.' }
+
 $compiler = Use-Compiler
 New-Item -ItemType Directory -Force -Path $buildDirectory | Out-Null
 
