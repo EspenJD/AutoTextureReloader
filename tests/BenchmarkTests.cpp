@@ -381,6 +381,24 @@ private:
         drain();
     }
 
+    /** Lists of players and the icon garage load hundreds of these, one after another. */
+    void loadIconSheets(std::string const& mode) {
+        auto const icon = CCTextureCache::sharedTextureCache()->addImage("icons/player_01-uhd.png", false);
+        if (!icon) return;
+        auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+        std::vector<std::string> sheets;
+        for (auto const& entry : fs::directory_iterator(resources() / "icons")) {
+            auto const name = entry.path().filename().string();
+            if (sheets.size() < 1000 && name.ends_with("-uhd.plist")) sheets.push_back("icons/" + name);
+        }
+        for (int i = 0; i < 3; ++i) {
+            auto const start = Clock::now();
+            for (auto const& sheet : sheets) cache->addSpriteFramesWithFile(sheet.c_str(), icon);
+            line(fmt::format("LOAD {} {} different icon sheets: main-thread-ms={:.1f}", mode, sheets.size(), elapsedMs(start)));
+            cache->removeSpriteFramesFromTexture(icon);
+        }
+    }
+
     void buildSteps() {
         wait(2000);
         once([] {
@@ -430,9 +448,12 @@ private:
         once([] { line(fmt::format("NOTE private memory after all edits {:.0f} MiB", privateMegabytes())); });
         once([this] { microbenchmarks("on "); });
         wait(1000);
+        once([this] { loadIconSheets("on "); });
+        wait(1000);
         once([this] {
             setHooks(false);
             microbenchmarks("off");
+            loadIconSheets("off");
             setHooks(true);
         });
         wait(1000);
@@ -449,6 +470,15 @@ private:
         wait(500);
         idle("20000 more sprites");
         both("3444 frames, all offsets, 24000 sprites", 1, g_dense, {"moved.plist"}, 0, 1);
+        once([] {
+            // The sprites keep the old frames, and follow the new ones of the same names.
+            auto const cache = CCSpriteFrameCache::sharedSpriteFrameCache();
+            auto const path = text(g_dense.live(".plist"));
+            cache->removeSpriteFramesFromTexture(g_dense.texture);
+            auto const start = Clock::now();
+            cache->addSpriteFramesWithFile(path.c_str(), g_dense.texture);
+            line(fmt::format("LOAD 3444 frames again while 22000 sprites use them: main-thread-ms={:.1f}", elapsedMs(start)));
+        });
         once([this] {
             beginWindow();
             for (auto const sprite : m_sprites) sprite->release();
