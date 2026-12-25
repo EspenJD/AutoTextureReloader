@@ -2061,7 +2061,7 @@ private:
             save(sheet);
             startWriter([] { for (auto const start = Clock::now(); elapsedMs(start) < 1100; sleep(4)) write(root() / "never-loaded.plist", "<plist>"); });
         });
-        expect("an edit does not wait until all other saves are over", [this] { return allShow(); }, 800);
+        expect("a sheet with both files saved does not wait for other files", [this] { return allShow(); }, 300);
         m_steps.push_back([this] { return m_written.load(); });
         once([this] { removeSprites(); unload(sheet); });
     }

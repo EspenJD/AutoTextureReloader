@@ -420,7 +420,15 @@ void LiveReload::finish(ReloadResult result, Clock::time_point now) {
     }
     // An image which belongs to no sheet has no other files to wait for.
     auto const alone = result.image && m_active->files.size() == 1;
-    if (!alone && now - m_lastEvent < kQuiet) {
+    // Once an image and all of its plists have been saved, no other file
+    // matters. Until then, a tool may be writing all images before the plists.
+    auto last = m_lastEvent;
+    if (result.image && std::ranges::none_of(m_active->files, [](auto const& file) { return !file.second; })) {
+        last = {};
+        for (auto const& [key, serial] : m_active->files)
+            if (auto const edit = m_edits.find(key); edit != m_edits.end()) last = std::max(last, edit->second.last);
+    }
+    if (!alone && now - last < kQuiet) {
         if (!m_waiting) m_waiting = now;
         if (now - *m_waiting < kLongestQuiet) {
             m_held = std::move(result);
