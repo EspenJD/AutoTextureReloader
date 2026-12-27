@@ -1,3 +1,7 @@
+# 1.3.4
+
+- New icon for the mod
+
 # 1.3.3
 
 - Added an icon for the mod
