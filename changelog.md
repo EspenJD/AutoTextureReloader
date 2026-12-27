@@ -1,3 +1,7 @@
+# 1.3.3
+
+- Added an icon for the mod
+
 # 1.3.2
 
 - Large images are on screen sooner after saving: about 60 instead of 80 ms for a 4096x4096 sheet
